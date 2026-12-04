@@ -11,7 +11,7 @@ worktrees, gates, and delivery are still TODO; see [PLAN.md](PLAN.md).
 
 - Go 1.27+
 - Docker + Docker Compose v2
-- PostgreSQL 19 (provided by compose)
+- PostgreSQL 18 (provided by compose)
 - golangci-lint v2.15+ for `make lint`
 - sqlc is run through `go run` by `make sqlc`
 
