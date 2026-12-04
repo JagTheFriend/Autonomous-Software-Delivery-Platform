@@ -11,23 +11,25 @@ const (
 	AutonomyStep  AutonomyLevel = "step"
 )
 
-type RepoSpec struct {
-	URL string // Repo URL
+type ProjectInput struct {
+	Name        string        `json:"name" validate:"required,min=3,max=100"`
+	Description string        `json:"description" validate:"required,min=10,max=1000"`
+	Prompt      string        `json:"prompt" validate:"required,min=10,max=5000"`
+	Autonomy    AutonomyLevel `json:"autonomy" validate:"required,oneof=full gated step"`
+	Repo        RepoSpec
 }
 
-type ProjectInput struct {
-	Name        string
-	Description string
-	Repo        RepoSpec
-	Autonomy    AutonomyLevel
+type RepoSpec struct {
+	URL string
 }
 
 func NewStage1(data ProjectInput) Stage1Outcomes {
 	return &ProjectInput{
 		Name:        data.Name,
 		Description: data.Description,
-		Repo:        data.Repo,
+		Prompt:      data.Prompt,
 		Autonomy:    data.Autonomy,
+		Repo:        data.Repo,
 	}
 }
 
