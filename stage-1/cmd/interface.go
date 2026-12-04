@@ -1,11 +1,11 @@
 package cmd
 
 type Stage1Outcomes interface {
-	CreateGoals() error
-	PlanApprove() error
-	EditGoals() error
-	// SetupRepo() error
-	// StartTestAgents() error
-	// StartWorkerAgents() error
-	// WriteToDatabase() error
+	CreateGoals(data ProjectInput) error
+	PlanApprove(data ProjectInput) error
+	EditGoals(data ProjectInput) error
+	SetupRepo(data ProjectInput) error
+	StartTestAgents(data ProjectInput) error
+	StartWorkerAgents(data ProjectInput) error
+	WriteToDatabase(data ProjectInput) error
 }

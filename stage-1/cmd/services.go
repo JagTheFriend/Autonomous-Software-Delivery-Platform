@@ -1,4 +1,3 @@
-// Package cmd Implements the functionality of Stage 1
 package cmd
 
 import "fmt"
@@ -16,54 +15,53 @@ type ProjectInput struct {
 	Description string        `json:"description" validate:"required,min=10,max=1000"`
 	Prompt      string        `json:"prompt" validate:"required,min=10,max=5000"`
 	Autonomy    AutonomyLevel `json:"autonomy" validate:"required,oneof=full gated step"`
-	Repo        RepoSpec
+	Repo        RepoSpec      `json:"repo"`
 }
 
 type RepoSpec struct {
-	URL string
+	URL string `json:"url"`
 }
 
-func NewStage1(data ProjectInput) Stage1Outcomes {
-	return &ProjectInput{
-		Name:        data.Name,
-		Description: data.Description,
-		Prompt:      data.Prompt,
-		Autonomy:    data.Autonomy,
-		Repo:        data.Repo,
-	}
+// Stage1 implementation
+type Stage1 struct{}
+
+func NewStage1() Stage1Outcomes {
+	return &Stage1{}
 }
 
-func (s *ProjectInput) CreateGoals() error {
-	fmt.Println("Creating goals...")
-	return s.WriteToDatabase()
+func (s *Stage1) CreateGoals(data ProjectInput) error {
+	fmt.Println("Creating goals for:", data.Name)
+	fmt.Println("Prompt:", data.Prompt)
+
+	return s.WriteToDatabase(data)
 }
 
-func (s *ProjectInput) PlanApprove() error {
-	fmt.Println("Approving plan...")
+func (s *Stage1) PlanApprove(data ProjectInput) error {
+	fmt.Println("Approving plan for:", data.Name)
 	return nil
 }
 
-func (s *ProjectInput) EditGoals() error {
-	fmt.Println("Edit Goals")
+func (s *Stage1) EditGoals(data ProjectInput) error {
+	fmt.Println("Editing goals for:", data.Name)
 	return nil
 }
 
-func (s *ProjectInput) SetupRepo() error {
-	fmt.Println("Setting up repository...")
+func (s *Stage1) SetupRepo(data ProjectInput) error {
+	fmt.Println("Setting up repository for:", data.Name)
 	return nil
 }
 
-func (s *ProjectInput) StartTestAgents() error {
-	fmt.Println("Starting test agents...")
+func (s *Stage1) StartTestAgents(data ProjectInput) error {
+	fmt.Println("Starting test agents for:", data.Name)
 	return nil
 }
 
-func (s *ProjectInput) StartWorkerAgents() error {
-	fmt.Println("Starting worker agents...")
+func (s *Stage1) StartWorkerAgents(data ProjectInput) error {
+	fmt.Println("Starting worker agents for:", data.Name)
 	return nil
 }
 
-func (s *ProjectInput) WriteToDatabase() error {
-	fmt.Println("Writing to database...")
+func (s *Stage1) WriteToDatabase(data ProjectInput) error {
+	fmt.Println("Writing project to database:", data.Name)
 	return nil
 }

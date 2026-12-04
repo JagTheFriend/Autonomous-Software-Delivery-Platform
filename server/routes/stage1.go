@@ -1,4 +1,3 @@
-// Package routes defines all HTTP routes for the various stages.
 package routes
 
 import (
@@ -14,10 +13,9 @@ type Stage1Router struct {
 }
 
 func NewStage1Router(group *echo.Group) *Stage1Router {
-	stage1Functions := cmd.NewStage1(cmd.ProjectInput{})
 	return &Stage1Router{
 		group:  group.Group("/stage-1"),
-		stage1: stage1Functions,
+		stage1: cmd.NewStage1(),
 	}
 }
 
@@ -31,19 +29,25 @@ func (r *Stage1Router) SetupRoutes() {
 func (r *Stage1Router) createProject(c *echo.Context) error {
 	var input cmd.ProjectInput
 
+	// Bind request body
 	if err := c.Bind(&input); err != nil {
 		return echo.ErrBadRequest.Wrap(err)
 	}
 
+	// Validate request
 	if err := c.Validate(&input); err != nil {
 		return err
 	}
 
-	if err := r.stage1.CreateGoals(); err != nil {
+	// Create project goals
+	if err := r.stage1.CreateGoals(input); err != nil {
 		return echo.ErrInternalServerError.Wrap(err)
 	}
 
-	return c.JSON(http.StatusCreated, map[string]any{})
+	return c.JSON(http.StatusCreated, map[string]any{
+		"message": "Project created successfully",
+		"data":    input,
+	})
 }
 
 func (r *Stage1Router) getProject(c *echo.Context) error {
@@ -55,13 +59,19 @@ func (r *Stage1Router) getProject(c *echo.Context) error {
 }
 
 func (r *Stage1Router) updateProject(c *echo.Context) error {
+	id := c.Param("id")
+
 	return c.JSON(http.StatusOK, map[string]string{
 		"message": "Project updated",
+		"id":      id,
 	})
 }
 
 func (r *Stage1Router) approveProject(c *echo.Context) error {
+	id := c.Param("id")
+
 	return c.JSON(http.StatusOK, map[string]string{
-		"message": "Issues reolsved",
+		"message": "Project approved",
+		"id":      id,
 	})
 }
