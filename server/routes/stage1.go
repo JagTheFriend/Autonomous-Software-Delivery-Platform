@@ -1,3 +1,4 @@
+// Package routes setup routes for all the stages
 package routes
 
 import (
@@ -40,38 +41,43 @@ func (r *Stage1Router) createProject(c *echo.Context) error {
 	}
 
 	// Create project goals
-	if err := r.stage1.CreateGoals(input); err != nil {
+	id, err := r.stage1.CreateProject(input)
+	if err != nil {
 		return echo.ErrInternalServerError.Wrap(err)
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{
-		"message": "Project created successfully",
-		"data":    input,
+		"data": id,
 	})
 }
 
 func (r *Stage1Router) getProject(c *echo.Context) error {
 	id := c.Param("id")
 
-	return c.JSON(http.StatusOK, map[string]string{
-		"id": id,
-	})
-}
+	data, err := r.stage1.GetProject(id)
+	if err != nil {
+		return echo.ErrInternalServerError.Wrap(err)
+	}
 
-func (r *Stage1Router) updateProject(c *echo.Context) error {
-	id := c.Param("id")
-
-	return c.JSON(http.StatusOK, map[string]string{
-		"message": "Project updated",
-		"id":      id,
-	})
+	return c.JSON(http.StatusOK, data)
 }
 
 func (r *Stage1Router) approveProject(c *echo.Context) error {
 	id := c.Param("id")
 
-	return c.JSON(http.StatusOK, map[string]string{
-		"message": "Project approved",
-		"id":      id,
-	})
+	if err := r.stage1.PlanApprove(id); err != nil {
+		return echo.ErrInternalServerError.Wrap(err)
+	}
+
+	return c.NoContent(http.StatusOK)
+}
+
+func (r *Stage1Router) updateProject(c *echo.Context) error {
+	id := c.Param("id")
+
+	if err := r.stage1.UpdateProject(id); err != nil {
+		return echo.ErrInternalServerError.Wrap(err)
+	}
+
+	return c.NoContent(http.StatusOK)
 }
