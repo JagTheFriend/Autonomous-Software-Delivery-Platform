@@ -1,0 +1,14 @@
+{
+  "name": "hello-service",
+  "description": "A tiny HTTP service used as the ASDP smoke test.",
+  "prompt": "Build a Go HTTP service with GET /hello returning {\"message\":\"hello\"}. Include a test.",
+  "autonomy": "gated",
+  "repo": {
+    "url": ""
+  },
+  "limits": {
+    "max_time_seconds": 1800,
+    "max_cost_micros": 2000000,
+    "max_attempts_per_goal": 3
+  }
+}

@@ -29,6 +29,10 @@ go.work.sum
 # env file
 .env
 
+# ASDP runtime artifacts
+/bin/
+/data/
+
 # Editor/IDE
 # .idea/
 # .vscode/
