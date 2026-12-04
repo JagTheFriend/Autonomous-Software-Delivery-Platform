@@ -10,14 +10,14 @@ import (
 
 type Stage1Router struct {
 	group  *echo.Group
-	stage1 *cmd.Stage1Outcomes
+	stage1 cmd.Stage1Outcomes
 }
 
 func NewStage1Router(group *echo.Group) *Stage1Router {
 	stage1Functions := cmd.NewStage1(cmd.ProjectInput{})
 	return &Stage1Router{
 		group:  group.Group("/stage-1"),
-		stage1: &stage1Functions,
+		stage1: stage1Functions,
 	}
 }
 
@@ -29,9 +29,21 @@ func (r *Stage1Router) SetupRoutes() {
 }
 
 func (r *Stage1Router) createProject(c *echo.Context) error {
-	return c.JSON(http.StatusCreated, map[string]string{
-		"message": "Project created",
-	})
+	var input cmd.ProjectInput
+
+	if err := c.Bind(&input); err != nil {
+		return echo.ErrBadRequest.Wrap(err)
+	}
+
+	if err := c.Validate(&input); err != nil {
+		return err
+	}
+
+	if err := r.stage1.CreateGoals(); err != nil {
+		return echo.ErrInternalServerError.Wrap(err)
+	}
+
+	return c.JSON(http.StatusCreated, map[string]any{})
 }
 
 func (r *Stage1Router) getProject(c *echo.Context) error {

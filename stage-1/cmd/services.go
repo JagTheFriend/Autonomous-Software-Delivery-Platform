@@ -35,11 +35,16 @@ func NewStage1(data ProjectInput) Stage1Outcomes {
 
 func (s *ProjectInput) CreateGoals() error {
 	fmt.Println("Creating goals...")
-	return nil
+	return s.WriteToDatabase()
 }
 
 func (s *ProjectInput) PlanApprove() error {
 	fmt.Println("Approving plan...")
+	return nil
+}
+
+func (s *ProjectInput) EditGoals() error {
+	fmt.Println("Edit Goals")
 	return nil
 }
 
