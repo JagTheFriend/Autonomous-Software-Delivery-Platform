@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"server/routes"
+	"server/validator"
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
@@ -12,6 +13,9 @@ import (
 func main() {
 	// Echo instance
 	e := echo.New()
+
+	// Register validator
+	e.Validator = validator.New()
 
 	// Middleware
 	e.Use(middleware.RequestLogger())
