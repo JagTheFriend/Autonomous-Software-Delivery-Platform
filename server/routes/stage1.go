@@ -1,2 +1,55 @@
-// Package routes is used to define all the HTTP routes of the various stages
+// Package routes defines all HTTP routes for the various stages.
 package routes
+
+import (
+	"net/http"
+	"stage1/cmd"
+
+	"github.com/labstack/echo/v5"
+)
+
+type Stage1Router struct {
+	group  *echo.Group
+	stage1 *cmd.Stage1Outcomes
+}
+
+func NewStage1Router(group *echo.Group) *Stage1Router {
+	stage1Functions := cmd.NewStage1(cmd.ProjectInput{})
+	return &Stage1Router{
+		group:  group.Group("/stage-1"),
+		stage1: &stage1Functions,
+	}
+}
+
+func (r *Stage1Router) SetupRoutes() {
+	r.group.POST("/projects", r.createProject)
+	r.group.GET("/projects/:id", r.getProject)
+	r.group.PATCH("/projects/:id", r.updateProject)
+	r.group.POST("/projects/:id/approve", r.approveProject)
+}
+
+func (r *Stage1Router) createProject(c *echo.Context) error {
+	return c.JSON(http.StatusCreated, map[string]string{
+		"message": "Project created",
+	})
+}
+
+func (r *Stage1Router) getProject(c *echo.Context) error {
+	id := c.Param("id")
+
+	return c.JSON(http.StatusOK, map[string]string{
+		"id": id,
+	})
+}
+
+func (r *Stage1Router) updateProject(c *echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]string{
+		"message": "Project updated",
+	})
+}
+
+func (r *Stage1Router) approveProject(c *echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]string{
+		"message": "Issues reolsved",
+	})
+}

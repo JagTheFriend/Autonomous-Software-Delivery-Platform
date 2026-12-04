@@ -1,29 +1,34 @@
 package main
 
 import (
-  "context"
-  "net/http"
+	"context"
+	"net/http"
+	"server/routes"
 
-  "github.com/labstack/echo/v5"
-  "github.com/labstack/echo/v5/middleware"
+	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 )
 
 func main() {
-  // Echo instance
-  e := echo.New()
+	// Echo instance
+	e := echo.New()
 
-  // Middleware
-  e.Use(middleware.RequestLogger())
-  e.Use(middleware.Recover())
+	// Middleware
+	e.Use(middleware.RequestLogger())
+	e.Use(middleware.Recover())
 
-  // Route => handler
-  e.GET("/", func(c *echo.Context) error {
-    return c.String(http.StatusOK, "Hello, World!\n")
-  })
+	group := e.Group("/api")
 
-  // Start server
-  sc := echo.StartConfig{Address: ":1323"}
-  if err := sc.Start(context.Background(), e); err != nil {
-    e.Logger.Error("failed to start server", "error", err)
-  }
+	group.GET("/health", func(c *echo.Context) error {
+		return c.String(http.StatusOK, "Hello, World!\n")
+	})
+
+	stage1 := routes.NewStage1Router(group)
+	stage1.SetupRoutes()
+
+	// Start server
+	sc := echo.StartConfig{Address: ":8000"}
+	if err := sc.Start(context.Background(), e); err != nil {
+		e.Logger.Error("failed to start server", "error", err)
+	}
 }
