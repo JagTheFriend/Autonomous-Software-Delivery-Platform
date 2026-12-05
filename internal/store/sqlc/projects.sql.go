@@ -12,6 +12,72 @@ import (
 	"github.com/google/uuid"
 )
 
+const addProjectCost = `-- name: AddProjectCost :one
+UPDATE projects
+SET cost_micros = cost_micros + $2, updated_at = now()
+WHERE id = $1
+RETURNING cost_micros
+`
+
+type AddProjectCostParams struct {
+	ID         uuid.UUID `json:"id"`
+	CostMicros int64     `json:"cost_micros"`
+}
+
+func (q *Queries) AddProjectCost(ctx context.Context, arg AddProjectCostParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addProjectCost, arg.ID, arg.CostMicros)
+	var cost_micros int64
+	err := row.Scan(&cost_micros)
+	return cost_micros, err
+}
+
+const cancelProject = `-- name: CancelProject :execrows
+UPDATE projects
+SET status = 'Cancelled', completed_at = now(), updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND status NOT IN ('Completed', 'Error', 'Cancelled')
+`
+
+type CancelProjectParams struct {
+	ID      uuid.UUID `json:"id"`
+	OwnerID string    `json:"owner_id"`
+}
+
+func (q *Queries) CancelProject(ctx context.Context, arg CancelProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelProject, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cancelProjectSystem = `-- name: CancelProjectSystem :execrows
+UPDATE projects
+SET status = 'Cancelled', completed_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled')
+`
+
+func (q *Queries) CancelProjectSystem(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelProjectSystem, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const completeProject = `-- name: CompleteProject :execrows
+UPDATE projects
+SET status = 'Completed', completed_at = now(), updated_at = now()
+WHERE id = $1 AND status = 'Packaging'
+`
+
+func (q *Queries) CompleteProject(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, completeProject, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (
     owner_id, name, description, prompt, autonomy_level, status, stage,
@@ -23,7 +89,7 @@ INSERT INTO projects (
     $9, $10, now()
 )
 ON CONFLICT (owner_id, idempotency_key) DO NOTHING
-RETURNING id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at
+RETURNING id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error
 `
 
 type CreateProjectParams struct {
@@ -74,46 +140,35 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ArtifactUrl,
+		&i.PausedAt,
+		&i.PausedSeconds,
+		&i.LastError,
 	)
 	return i, err
 }
 
-const createRepository = `-- name: CreateRepository :one
-INSERT INTO repositories (project_id, provider, url, default_branch)
-VALUES ($1, $2, $3, $4)
-RETURNING id, project_id, provider, url, default_branch, credential_ref, created_at, updated_at
+const failProject = `-- name: FailProject :execrows
+UPDATE projects
+SET status = 'Error', last_error = $2, completed_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled')
 `
 
-type CreateRepositoryParams struct {
-	ProjectID     uuid.UUID `json:"project_id"`
-	Provider      string    `json:"provider"`
-	Url           string    `json:"url"`
-	DefaultBranch string    `json:"default_branch"`
+type FailProjectParams struct {
+	ID        uuid.UUID `json:"id"`
+	LastError *string   `json:"last_error"`
 }
 
-func (q *Queries) CreateRepository(ctx context.Context, arg CreateRepositoryParams) (Repository, error) {
-	row := q.db.QueryRow(ctx, createRepository,
-		arg.ProjectID,
-		arg.Provider,
-		arg.Url,
-		arg.DefaultBranch,
-	)
-	var i Repository
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.Provider,
-		&i.Url,
-		&i.DefaultBranch,
-		&i.CredentialRef,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+func (q *Queries) FailProject(ctx context.Context, arg FailProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failProject, arg.ID, arg.LastError)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at FROM projects WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2
 `
 
 type GetProjectParams struct {
@@ -145,12 +200,52 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ArtifactUrl,
+		&i.PausedAt,
+		&i.PausedSeconds,
+		&i.LastError,
+	)
+	return i, err
+}
+
+const getProjectByID = `-- name: GetProjectByID :one
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1
+`
+
+func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectByID, id)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Prompt,
+		&i.AutonomyLevel,
+		&i.Status,
+		&i.Stage,
+		&i.MaxTimeSeconds,
+		&i.MaxCostMicros,
+		&i.MaxAttemptsPerGoal,
+		&i.CostMicros,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.PausedFromStatus,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.PrUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArtifactUrl,
+		&i.PausedAt,
+		&i.PausedSeconds,
+		&i.LastError,
 	)
 	return i, err
 }
 
 const getProjectByIdempotencyKey = `-- name: GetProjectByIdempotencyKey :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at FROM projects WHERE owner_id = $1 AND idempotency_key = $2
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE owner_id = $1 AND idempotency_key = $2
 `
 
 type GetProjectByIdempotencyKeyParams struct {
@@ -182,50 +277,57 @@ func (q *Queries) GetProjectByIdempotencyKey(ctx context.Context, arg GetProject
 		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ArtifactUrl,
+		&i.PausedAt,
+		&i.PausedSeconds,
+		&i.LastError,
 	)
 	return i, err
 }
 
-const insertEvent = `-- name: InsertEvent :one
-INSERT INTO events (project_id, goal_id, actor_type, actor_id, type, payload)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, project_id, goal_id, actor_type, actor_id, type, payload, created_at
+const getProjectForUpdate = `-- name: GetProjectForUpdate :one
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
-type InsertEventParams struct {
-	ProjectID uuid.UUID  `json:"project_id"`
-	GoalID    *uuid.UUID `json:"goal_id"`
-	ActorType string     `json:"actor_type"`
-	ActorID   string     `json:"actor_id"`
-	Type      string     `json:"type"`
-	Payload   []byte     `json:"payload"`
+type GetProjectForUpdateParams struct {
+	ID      uuid.UUID `json:"id"`
+	OwnerID string    `json:"owner_id"`
 }
 
-func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Event, error) {
-	row := q.db.QueryRow(ctx, insertEvent,
-		arg.ProjectID,
-		arg.GoalID,
-		arg.ActorType,
-		arg.ActorID,
-		arg.Type,
-		arg.Payload,
-	)
-	var i Event
+func (q *Queries) GetProjectForUpdate(ctx context.Context, arg GetProjectForUpdateParams) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectForUpdate, arg.ID, arg.OwnerID)
+	var i Project
 	err := row.Scan(
 		&i.ID,
-		&i.ProjectID,
-		&i.GoalID,
-		&i.ActorType,
-		&i.ActorID,
-		&i.Type,
-		&i.Payload,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Prompt,
+		&i.AutonomyLevel,
+		&i.Status,
+		&i.Stage,
+		&i.MaxTimeSeconds,
+		&i.MaxCostMicros,
+		&i.MaxAttemptsPerGoal,
+		&i.CostMicros,
+		&i.IdempotencyKey,
+		&i.RequestHash,
+		&i.PausedFromStatus,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.PrUrl,
 		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ArtifactUrl,
+		&i.PausedAt,
+		&i.PausedSeconds,
+		&i.LastError,
 	)
 	return i, err
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at FROM projects
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
 WHERE owner_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2
@@ -266,6 +368,10 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.PrUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ArtifactUrl,
+			&i.PausedAt,
+			&i.PausedSeconds,
+			&i.LastError,
 		); err != nil {
 			return nil, err
 		}
@@ -278,7 +384,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 }
 
 const listProjectsAfter = `-- name: ListProjectsAfter :many
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at FROM projects
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
 WHERE owner_id = $1
   AND (created_at, id) < ($2::timestamptz, $3::uuid)
 ORDER BY created_at DESC, id DESC
@@ -327,6 +433,10 @@ func (q *Queries) ListProjectsAfter(ctx context.Context, arg ListProjectsAfterPa
 			&i.PrUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ArtifactUrl,
+			&i.PausedAt,
+			&i.PausedSeconds,
+			&i.LastError,
 		); err != nil {
 			return nil, err
 		}
@@ -338,24 +448,103 @@ func (q *Queries) ListProjectsAfter(ctx context.Context, arg ListProjectsAfterPa
 	return items, nil
 }
 
-const transitionGoalStatus = `-- name: TransitionGoalStatus :execrows
-UPDATE goals
-SET status = $1, updated_at = now()
-WHERE id = $2 AND status = $3
+const pauseProject = `-- name: PauseProject :execrows
+UPDATE projects
+SET paused_from_status = status, status = 'Paused', paused_at = now(), updated_at = now()
+WHERE id = $1 AND owner_id = $2
+  AND status NOT IN ('Completed', 'Error', 'Cancelled', 'Paused')
 `
 
-type TransitionGoalStatusParams struct {
-	ToStatus   string    `json:"to_status"`
-	ID         uuid.UUID `json:"id"`
-	FromStatus string    `json:"from_status"`
+type PauseProjectParams struct {
+	ID      uuid.UUID `json:"id"`
+	OwnerID string    `json:"owner_id"`
 }
 
-func (q *Queries) TransitionGoalStatus(ctx context.Context, arg TransitionGoalStatusParams) (int64, error) {
-	result, err := q.db.Exec(ctx, transitionGoalStatus, arg.ToStatus, arg.ID, arg.FromStatus)
+func (q *Queries) PauseProject(ctx context.Context, arg PauseProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pauseProject, arg.ID, arg.OwnerID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const pauseProjectSystem = `-- name: PauseProjectSystem :execrows
+UPDATE projects
+SET paused_from_status = status, status = 'Paused', paused_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled', 'Paused')
+`
+
+func (q *Queries) PauseProjectSystem(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, pauseProjectSystem, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resumeProject = `-- name: ResumeProject :execrows
+UPDATE projects
+SET status = paused_from_status,
+    paused_from_status = NULL,
+    paused_seconds = paused_seconds + COALESCE(EXTRACT(EPOCH FROM (now() - paused_at))::bigint, 0),
+    paused_at = NULL,
+    updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND status = 'Paused' AND paused_from_status IS NOT NULL
+`
+
+type ResumeProjectParams struct {
+	ID      uuid.UUID `json:"id"`
+	OwnerID string    `json:"owner_id"`
+}
+
+func (q *Queries) ResumeProject(ctx context.Context, arg ResumeProjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resumeProject, arg.ID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setProjectArtifact = `-- name: SetProjectArtifact :exec
+UPDATE projects SET artifact_url = $2, updated_at = now() WHERE id = $1
+`
+
+type SetProjectArtifactParams struct {
+	ID          uuid.UUID `json:"id"`
+	ArtifactUrl *string   `json:"artifact_url"`
+}
+
+func (q *Queries) SetProjectArtifact(ctx context.Context, arg SetProjectArtifactParams) error {
+	_, err := q.db.Exec(ctx, setProjectArtifact, arg.ID, arg.ArtifactUrl)
+	return err
+}
+
+const setProjectPRURL = `-- name: SetProjectPRURL :exec
+UPDATE projects SET pr_url = $2, updated_at = now() WHERE id = $1
+`
+
+type SetProjectPRURLParams struct {
+	ID    uuid.UUID `json:"id"`
+	PrUrl *string   `json:"pr_url"`
+}
+
+func (q *Queries) SetProjectPRURL(ctx context.Context, arg SetProjectPRURLParams) error {
+	_, err := q.db.Exec(ctx, setProjectPRURL, arg.ID, arg.PrUrl)
+	return err
+}
+
+const setProjectStage = `-- name: SetProjectStage :exec
+UPDATE projects SET stage = $2, updated_at = now() WHERE id = $1
+`
+
+type SetProjectStageParams struct {
+	ID    uuid.UUID `json:"id"`
+	Stage int16     `json:"stage"`
+}
+
+func (q *Queries) SetProjectStage(ctx context.Context, arg SetProjectStageParams) error {
+	_, err := q.db.Exec(ctx, setProjectStage, arg.ID, arg.Stage)
+	return err
 }
 
 const transitionProjectStatus = `-- name: TransitionProjectStatus :execrows

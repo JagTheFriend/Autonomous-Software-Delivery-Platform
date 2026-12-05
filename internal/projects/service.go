@@ -1,4 +1,4 @@
-// Package projects is the application service for project creation and reads.
+// Package projects is the application service for project lifecycle and reads.
 package projects
 
 import (
@@ -27,6 +27,7 @@ var (
 	ErrInvalidInput        = errors.New("invalid project input")
 	ErrInvalidLimit        = errors.New("invalid page limit")
 	ErrInvalidCursor       = errors.New("invalid cursor")
+	ErrInvalidState        = errors.New("project is not in a state that allows this operation")
 )
 
 type EventWriter interface {
@@ -34,7 +35,7 @@ type EventWriter interface {
 }
 
 type Enqueuer interface {
-	EnqueueStage1(ctx context.Context, tx pgx.Tx, projectID uuid.UUID) error
+	EnqueueStage(ctx context.Context, tx pgx.Tx, stage int, projectID uuid.UUID) error
 }
 
 type Options struct {
@@ -113,7 +114,7 @@ func (s *Service) Create(ctx context.Context, ownerID, idempotencyKey string, in
 			if existing.RequestHash != hash {
 				return ErrIdempotencyConflict
 			}
-			result = toDomainProject(existing)
+			result = store.ProjectFromRow(existing)
 			return nil
 		}
 		if err != nil {
@@ -131,28 +132,18 @@ func (s *Service) Create(ctx context.Context, ownerID, idempotencyKey string, in
 			}
 		}
 
-		payload, err := json.Marshal(map[string]any{
+		if err := s.writeEvent(ctx, q, row.ID, nil, domain.EventProjectCreated, map[string]any{
 			"name":     in.Name,
 			"autonomy": in.Autonomy,
 			"repo_url": in.RepoURL,
-		})
-		if err != nil {
-			return fmt.Errorf("marshal event payload: %w", err)
-		}
-		if err := s.events.Write(ctx, q, domain.Event{
-			ProjectID: row.ID,
-			ActorType: domain.ActorSystem,
-			ActorID:   "orchestrator",
-			Type:      "project.created",
-			Payload:   payload,
 		}); err != nil {
 			return err
 		}
-		if err := s.queue.EnqueueStage1(ctx, tx, row.ID); err != nil {
+		if err := s.queue.EnqueueStage(ctx, tx, 1, row.ID); err != nil {
 			return fmt.Errorf("enqueue stage1: %w", err)
 		}
 
-		result = toDomainProject(row)
+		result = store.ProjectFromRow(row)
 		return nil
 	})
 	return result, err
@@ -166,7 +157,7 @@ func (s *Service) Get(ctx context.Context, ownerID string, id uuid.UUID) (domain
 	if err != nil {
 		return domain.Project{}, fmt.Errorf("get project: %w", err)
 	}
-	return toDomainProject(row), nil
+	return store.ProjectFromRow(row), nil
 }
 
 func (s *Service) List(ctx context.Context, ownerID, cursor string, limit int) ([]domain.Project, string, error) {
@@ -205,9 +196,137 @@ func (s *Service) List(ctx context.Context, ownerID, cursor string, limit int) (
 	}
 	out := make([]domain.Project, len(rows))
 	for i, row := range rows {
-		out[i] = toDomainProject(row)
+		out[i] = store.ProjectFromRow(row)
 	}
 	return out, next, nil
+}
+
+func (s *Service) Pause(ctx context.Context, ownerID string, id uuid.UUID) (domain.Project, error) {
+	var result domain.Project
+	err := s.store.WithTx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+		rows, err := q.PauseProject(ctx, sqlc.PauseProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("pause project: %w", err)
+		}
+		if rows == 0 {
+			return s.stateError(ctx, q, ownerID, id)
+		}
+		row, err := q.GetProject(ctx, sqlc.GetProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("load paused project: %w", err)
+		}
+		if err := s.writeEvent(ctx, q, id, nil, domain.EventProjectPaused, nil); err != nil {
+			return err
+		}
+		result = store.ProjectFromRow(row)
+		return nil
+	})
+	return result, err
+}
+
+func (s *Service) Resume(ctx context.Context, ownerID string, id uuid.UUID) (domain.Project, error) {
+	var result domain.Project
+	err := s.store.WithTx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+		rows, err := q.ResumeProject(ctx, sqlc.ResumeProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("resume project: %w", err)
+		}
+		if rows == 0 {
+			return s.stateError(ctx, q, ownerID, id)
+		}
+		row, err := q.GetProject(ctx, sqlc.GetProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("load resumed project: %w", err)
+		}
+		if err := s.writeEvent(ctx, q, id, nil, domain.EventProjectResumed, nil); err != nil {
+			return err
+		}
+		if err := s.queue.EnqueueStage(ctx, tx, int(row.Stage), id); err != nil {
+			return fmt.Errorf("enqueue resumed stage: %w", err)
+		}
+		result = store.ProjectFromRow(row)
+		return nil
+	})
+	return result, err
+}
+
+func (s *Service) Cancel(ctx context.Context, ownerID string, id uuid.UUID) (domain.Project, error) {
+	var result domain.Project
+	err := s.store.WithTx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
+		rows, err := q.CancelProject(ctx, sqlc.CancelProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("cancel project: %w", err)
+		}
+		if rows == 0 {
+			return s.stateError(ctx, q, ownerID, id)
+		}
+		if err := q.CancelOpenHumanTasks(ctx, id); err != nil {
+			return fmt.Errorf("cancel human tasks: %w", err)
+		}
+		row, err := q.GetProject(ctx, sqlc.GetProjectParams{ID: id, OwnerID: ownerID})
+		if err != nil {
+			return fmt.Errorf("load cancelled project: %w", err)
+		}
+		if err := s.writeEvent(ctx, q, id, nil, domain.EventProjectCancelled, nil); err != nil {
+			return err
+		}
+		result = store.ProjectFromRow(row)
+		return nil
+	})
+	return result, err
+}
+
+func (s *Service) ListEvents(ctx context.Context, ownerID string, id uuid.UUID, afterID int64, limit int) ([]domain.EventRecord, error) {
+	if limit <= 0 || limit > 500 {
+		return nil, ErrInvalidLimit
+	}
+	if _, err := s.Get(ctx, ownerID, id); err != nil {
+		return nil, err
+	}
+	rows, err := s.store.Queries.ListEvents(ctx, sqlc.ListEventsParams{
+		ProjectID: id,
+		OwnerID:   ownerID,
+		ID:        afterID,
+		Limit:     int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list events: %w", err)
+	}
+	out := make([]domain.EventRecord, len(rows))
+	for i, row := range rows {
+		out[i] = store.EventFromRow(row)
+	}
+	return out, nil
+}
+
+func (s *Service) stateError(ctx context.Context, q *sqlc.Queries, ownerID string, id uuid.UUID) error {
+	_, err := q.GetProject(ctx, sqlc.GetProjectParams{ID: id, OwnerID: ownerID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load project: %w", err)
+	}
+	return ErrInvalidState
+}
+
+func (s *Service) writeEvent(ctx context.Context, q *sqlc.Queries, projectID uuid.UUID, goalID *uuid.UUID, typ string, payload map[string]any) error {
+	raw := []byte("{}")
+	if payload != nil {
+		var err error
+		raw, err = json.Marshal(payload)
+		if err != nil {
+			return fmt.Errorf("marshal event payload: %w", err)
+		}
+	}
+	return s.events.Write(ctx, q, domain.Event{
+		ProjectID: projectID,
+		GoalID:    goalID,
+		ActorType: domain.ActorSystem,
+		ActorID:   "orchestrator",
+		Type:      typ,
+		Payload:   raw,
+	})
 }
 
 func (s *Service) resolveLimits(req *domain.Limits) (domain.Limits, error) {

@@ -46,6 +46,8 @@ type projectResponse struct {
 	CostMicros         int64     `json:"cost_micros"`
 	TimeUsedSeconds    int64     `json:"time_used_seconds"`
 	PRURL              *string   `json:"pr_url,omitempty"`
+	ArtifactURL        *string   `json:"artifact_url,omitempty"`
+	LastError          *string   `json:"last_error,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
 	UpdatedAt          time.Time `json:"updated_at"`
 }
@@ -159,6 +161,8 @@ func mapProjectError(err error) error {
 	case errors.Is(err, projects.ErrInvalidLimit),
 		errors.Is(err, projects.ErrInvalidCursor):
 		return newError(http.StatusBadRequest, "invalid_request", err.Error())
+	case errors.Is(err, projects.ErrInvalidState):
+		return newError(http.StatusConflict, "invalid_state", err.Error())
 	default:
 		return err
 	}
@@ -177,6 +181,8 @@ func toProjectResponse(p domain.Project, now time.Time) projectResponse {
 		CostMicros:         p.CostMicros,
 		TimeUsedSeconds:    p.TimeUsedSeconds(now),
 		PRURL:              p.PRURL,
+		ArtifactURL:        p.ArtifactURL,
+		LastError:          p.LastError,
 		CreatedAt:          p.CreatedAt,
 		UpdatedAt:          p.UpdatedAt,
 	}
@@ -188,4 +194,74 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+func (s *Server) pauseProject(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return newError(http.StatusBadRequest, "invalid_request", "invalid project id")
+	}
+	p, err := s.projects.Pause(c.Request().Context(), ownerID(c), id)
+	if err != nil {
+		return mapProjectError(err)
+	}
+	return c.JSON(http.StatusOK, dataResponse{Data: toProjectResponse(p, s.now())})
+}
+
+func (s *Server) resumeProject(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return newError(http.StatusBadRequest, "invalid_request", "invalid project id")
+	}
+	p, err := s.projects.Resume(c.Request().Context(), ownerID(c), id)
+	if err != nil {
+		return mapProjectError(err)
+	}
+	return c.JSON(http.StatusOK, dataResponse{Data: toProjectResponse(p, s.now())})
+}
+
+func (s *Server) cancelProject(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return newError(http.StatusBadRequest, "invalid_request", "invalid project id")
+	}
+	p, err := s.projects.Cancel(c.Request().Context(), ownerID(c), id)
+	if err != nil {
+		return mapProjectError(err)
+	}
+	return c.JSON(http.StatusOK, dataResponse{Data: toProjectResponse(p, s.now())})
+}
+
+func (s *Server) listEvents(c *echo.Context) error {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return newError(http.StatusBadRequest, "invalid_request", "invalid project id")
+	}
+	after := int64(0)
+	if raw := c.Request().Header.Get("Last-Event-ID"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			return newError(http.StatusBadRequest, "invalid_request", "invalid Last-Event-ID")
+		}
+		after = n
+	}
+	if raw := c.QueryParam("after"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 {
+			return newError(http.StatusBadRequest, "invalid_request", "after must be a non-negative event id")
+		}
+		after = n
+	}
+	if strings.Contains(c.Request().Header.Get(echo.HeaderAccept), "text/event-stream") {
+		return s.streamEvents(c, id, after)
+	}
+	events, err := s.projects.ListEvents(c.Request().Context(), ownerID(c), id, after, 200)
+	if err != nil {
+		return mapProjectError(err)
+	}
+	out := make([]eventResponse, len(events))
+	for i, e := range events {
+		out[i] = toEventResponse(e)
+	}
+	return c.JSON(http.StatusOK, dataResponse{Data: out})
 }

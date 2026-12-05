@@ -80,3 +80,37 @@ func TestTimeUsedSeconds(t *testing.T) {
 	done := start.Add(30 * time.Second)
 	assert.Equal(t, int64(30), (Project{StartedAt: &start, CompletedAt: &done}).TimeUsedSeconds(now))
 }
+
+func TestSafeRelPath(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"main.go", "internal/pkg/file.go", "docs/api.md"} {
+		require.NoError(t, SafeRelPath(ok), ok)
+	}
+	for _, bad := range []string{"", "/abs", "../escape", "a/../b", "a//b", ".git/config", "a\\b", "a\nb"} {
+		require.ErrorIs(t, SafeRelPath(bad), ErrUnsafePath, bad)
+	}
+}
+
+func TestBudgetExceeded(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)
+	start := now.Add(-2 * time.Hour)
+	p := Project{StartedAt: &start, MaxTimeSeconds: 3600}
+	exceeded, reason := p.BudgetExceeded(now)
+	assert.True(t, exceeded)
+	assert.Contains(t, reason, "time")
+
+	p = Project{StartedAt: &start, MaxCostMicros: 100, CostMicros: 100}
+	exceeded, reason = p.BudgetExceeded(now)
+	assert.True(t, exceeded)
+	assert.Contains(t, reason, "cost")
+
+	p = Project{StartedAt: &start, MaxTimeSeconds: 7300, MaxCostMicros: 100}
+	exceeded, _ = p.BudgetExceeded(now)
+	assert.False(t, exceeded)
+}
+
+func TestGoalTestingCanRetry(t *testing.T) {
+	t.Parallel()
+	assert.True(t, CanTransitionGoal(GoalTesting, GoalInProgress))
+}

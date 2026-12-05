@@ -47,6 +47,9 @@ type Goal struct {
 	LastError          *string     `json:"last_error"`
 	CreatedAt          time.Time   `json:"created_at"`
 	UpdatedAt          time.Time   `json:"updated_at"`
+	Position           int32       `json:"position"`
+	ExtraAttempts      int32       `json:"extra_attempts"`
+	Guidance           string      `json:"guidance"`
 }
 
 type HumanTask struct {
@@ -86,6 +89,10 @@ type Project struct {
 	PrUrl              *string    `json:"pr_url"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+	ArtifactUrl        *string    `json:"artifact_url"`
+	PausedAt           *time.Time `json:"paused_at"`
+	PausedSeconds      int64      `json:"paused_seconds"`
+	LastError          *string    `json:"last_error"`
 }
 
 type Repository struct {

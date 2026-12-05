@@ -14,6 +14,12 @@ RETURNING *;
 -- name: GetProject :one
 SELECT * FROM projects WHERE id = $1 AND owner_id = $2;
 
+-- name: GetProjectByID :one
+SELECT * FROM projects WHERE id = $1;
+
+-- name: GetProjectForUpdate :one
+SELECT * FROM projects WHERE id = $1 AND owner_id = $2 FOR UPDATE;
+
 -- name: GetProjectByIdempotencyKey :one
 SELECT * FROM projects WHERE owner_id = $1 AND idempotency_key = $2;
 
@@ -35,17 +41,57 @@ UPDATE projects
 SET status = sqlc.arg('to_status'), updated_at = now()
 WHERE id = sqlc.arg('id') AND status = sqlc.arg('from_status');
 
--- name: TransitionGoalStatus :execrows
-UPDATE goals
-SET status = sqlc.arg('to_status'), updated_at = now()
-WHERE id = sqlc.arg('id') AND status = sqlc.arg('from_status');
+-- name: SetProjectStage :exec
+UPDATE projects SET stage = $2, updated_at = now() WHERE id = $1;
 
--- name: CreateRepository :one
-INSERT INTO repositories (project_id, provider, url, default_branch)
-VALUES ($1, $2, $3, $4)
-RETURNING *;
+-- name: PauseProject :execrows
+UPDATE projects
+SET paused_from_status = status, status = 'Paused', paused_at = now(), updated_at = now()
+WHERE id = $1 AND owner_id = $2
+  AND status NOT IN ('Completed', 'Error', 'Cancelled', 'Paused');
 
--- name: InsertEvent :one
-INSERT INTO events (project_id, goal_id, actor_type, actor_id, type, payload)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING *;
+-- name: ResumeProject :execrows
+UPDATE projects
+SET status = paused_from_status,
+    paused_from_status = NULL,
+    paused_seconds = paused_seconds + COALESCE(EXTRACT(EPOCH FROM (now() - paused_at))::bigint, 0),
+    paused_at = NULL,
+    updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND status = 'Paused' AND paused_from_status IS NOT NULL;
+
+-- name: CancelProject :execrows
+UPDATE projects
+SET status = 'Cancelled', completed_at = now(), updated_at = now()
+WHERE id = $1 AND owner_id = $2 AND status NOT IN ('Completed', 'Error', 'Cancelled');
+
+-- name: AddProjectCost :one
+UPDATE projects
+SET cost_micros = cost_micros + $2, updated_at = now()
+WHERE id = $1
+RETURNING cost_micros;
+
+-- name: SetProjectPRURL :exec
+UPDATE projects SET pr_url = $2, updated_at = now() WHERE id = $1;
+
+-- name: SetProjectArtifact :exec
+UPDATE projects SET artifact_url = $2, updated_at = now() WHERE id = $1;
+
+-- name: CompleteProject :execrows
+UPDATE projects
+SET status = 'Completed', completed_at = now(), updated_at = now()
+WHERE id = $1 AND status = 'Packaging';
+
+-- name: FailProject :execrows
+UPDATE projects
+SET status = 'Error', last_error = $2, completed_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled');
+
+-- name: PauseProjectSystem :execrows
+UPDATE projects
+SET paused_from_status = status, status = 'Paused', paused_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled', 'Paused');
+
+-- name: CancelProjectSystem :execrows
+UPDATE projects
+SET status = 'Cancelled', completed_at = now(), updated_at = now()
+WHERE id = $1 AND status NOT IN ('Completed', 'Error', 'Cancelled');

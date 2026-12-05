@@ -32,7 +32,7 @@ migrate:
 data:
 	mkdir -p data && chmod 0777 data
 
-up: data
+up: data sandbox-image
 	docker compose up --build -d
 
 down:

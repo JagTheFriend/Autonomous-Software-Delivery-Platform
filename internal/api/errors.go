@@ -50,6 +50,12 @@ func HTTPErrorHandler(logger *slog.Logger) echo.HTTPErrorHandler {
 			if message == "" {
 				message = http.StatusText(status)
 			}
+		case echo.StatusCode(err) != 0:
+			// Echo v5 routes unimplemented paths/methods through sentinel
+			// errors that implement HTTPStatusCoder rather than *HTTPError.
+			status = echo.StatusCode(err)
+			code = codeForStatus(status)
+			message = http.StatusText(status)
 		}
 
 		if status >= 500 {

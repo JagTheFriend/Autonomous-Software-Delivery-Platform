@@ -22,7 +22,7 @@ type fakeQueue struct {
 	ids []uuid.UUID
 }
 
-func (f *fakeQueue) EnqueueStage1(_ context.Context, _ pgx.Tx, id uuid.UUID) error {
+func (f *fakeQueue) EnqueueStage(_ context.Context, _ pgx.Tx, _ int, id uuid.UUID) error {
 	f.ids = append(f.ids, id)
 	return nil
 }

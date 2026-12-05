@@ -1,21 +1,38 @@
-# ASDP — Autonomous Software Delivery Platform (MVP)
+# ASDP — Autonomous Software Delivery Platform
 
-The Orchestrator is deterministic Go code. LLM agents are only used for
-judgment (planning, tests, code, merge resolution). The full design lives in
-[PLAN.md](PLAN.md).
+ASDP turns a product prompt into a tested, reviewed, deliverable Git artifact.
+The orchestrator is deterministic Go; LLM agents only make judgment calls
+(planning, tests, implementation, merge resolution). Design details live in
+[PLAN.md](PLAN.md); repo conventions live in [agent.md](agent.md).
 
-**Status: M1 (skeleton) complete.** Stage 1–5 pipeline, agents, sandbox, git
-worktrees, gates, and delivery are still TODO; see [PLAN.md](PLAN.md).
+## Pipeline
+
+1. **Stage 1 — Plan.** The planner returns a dependency-ordered goal list.
+   The engine validates it (no cycles, safe paths, bounded count), records
+   goals, and raises `PlanApproval` for gated projects.
+2. **Stage 2 — Tests.** A test agent writes Go tests per goal; the sandbox
+   runs them and they must fail before implementation. `TestReview` gates
+   request-changes or approval.
+3. **Stage 3 — Implement.** Goals run in dependency order. Worker writes
+   files, tests run, failures retry within budget; exhausted goals raise
+   `BlockedGoal` or `GoalApproval` depending on autonomy.
+4. **Stage 4 — Integrate.** Goal worktrees merge sequentially. Conflicts go
+   to the resolver and, if unresolved, to a `MergeConflict` human task.
+5. **Stage 5 — Deliver.** The repository is pushed (or packaged), an optional
+   GitHub PR is opened, and an artifact archive is uploaded. `FinalReview`
+   gates completion.
+
+Autonomy: `full` skips human gates, `gated` requires plan, test and final
+approval, `step` also requires approval before each goal.
 
 ## Requirements
 
 - Go 1.27+
-- Docker + Docker Compose v2
+- Docker + Docker Compose v2 (sandbox runs as sibling containers)
 - PostgreSQL 18 (provided by compose)
-- golangci-lint v2.15+ for `make lint`
-- sqlc is run through `go run` by `make sqlc`
+- `golangci-lint` v2.15+ for `make lint`
 
-## Run with Docker Compose
+## Quick start (Docker Compose)
 
 ```bash
 export ASDP_API_TOKEN="$(openssl rand -hex 24)"
@@ -23,36 +40,18 @@ make up
 curl -s localhost:8080/healthz
 ```
 
-The app applies goose and River migrations on startup. Postgres data lives in
-the `pgdata` volume; worktrees live in `./data`.
+`make up` builds the sandbox image, then starts Postgres, the app, an
+OpenTelemetry collector, Prometheus and Grafana. The deterministic demo uses
+`ASDP_LLM=fake` by default and needs no API key.
 
-The Docker socket is mounted into the app so the future sandbox can start
-sibling containers. This is an MVP-only trust decision; do not do this in
-production.
+- API: <http://localhost:8080>
+- Swagger UI: <http://localhost:8080/docs>
+- OpenAPI spec: <http://localhost:8080/openapi.yaml>
+- Metrics: <http://localhost:8080/metrics>
+- Prometheus: <http://localhost:9090>
+- Grafana: <http://localhost:3000> (`admin` / `admin` by default)
 
-### Docker path caveat
-
-When the sandbox runs as a sibling container, bind-mount paths must be host
-paths. The app uses `ASDP_DATA_DIR` inside its container and translates to
-`ASDP_HOST_DATA_DIR` when invoking `docker run`. `make up` sets it to
-`$(pwd)/data`. If you run compose by hand, export
-`ASDP_HOST_DATA_DIR=/absolute/path/to/data` and `DOCKER_GID=$(stat -c '%g'
-/var/run/docker.sock)`.
-
-## Run locally
-
-```bash
-docker compose up -d postgres
-export ASDP_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable'
-export ASDP_API_TOKEN="$(openssl rand -hex 24)"
-make migrate
-go run ./cmd/asdp
-```
-
-## API (M1)
-
-All `/api/v1` routes require `Authorization: Bearer $ASDP_API_TOKEN`.
-Errors always use `{"error":{"code","message"}}`.
+Create a demo project:
 
 ```bash
 curl -s -X POST localhost:8080/api/v1/projects \
@@ -63,16 +62,59 @@ curl -s -X POST localhost:8080/api/v1/projects \
 
 curl -s localhost:8080/api/v1/projects \
   -H "Authorization: Bearer $ASDP_API_TOKEN"
-
-curl -s localhost:8080/api/v1/projects/<id> \
-  -H "Authorization: Bearer $ASDP_API_TOKEN"
 ```
 
-- `POST /projects` requires `Idempotency-Key` (max 128 chars). Reusing a key
-  with a different body returns `409`.
-- `GET /projects` uses `limit` (1–100, default 20) and opaque `cursor`.
-- `GET /projects/{id}` is owner-scoped; a project owned by someone else is 404.
-- `GET /healthz` and `GET /readyz` are outside `/api/v1` and unauthenticated.
+The app applies goose and River migrations on startup. Postgres data lives in
+the `pgdata` volume; worktrees and artifacts live in `./data`.
+
+The Docker socket is mounted into the app so the sandbox can start sibling
+containers. This is an MVP-only trust decision; do not do this in production.
+
+## Run locally
+
+```bash
+docker compose up -d postgres
+export ASDP_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable'
+export ASDP_API_TOKEN="$(openssl rand -hex 24)"
+export ASDP_LLM=fake
+make sandbox-image
+make migrate
+go run ./cmd/asdp
+```
+
+### Docker path caveat
+
+Sandbox bind mounts must be host paths. The app uses `ASDP_DATA_DIR` inside
+its container and translates to `ASDP_HOST_DATA_DIR` for `docker run`.
+`make up` sets it to `$(pwd)/data`. Running compose by hand requires
+`ASDP_HOST_DATA_DIR=/absolute/path/to/data` and
+`DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)`.
+
+## API
+
+All `/api/v1` routes require `Authorization: Bearer $ASDP_API_TOKEN`. Errors
+always use `{"error":{"code","message"}}`. The full contract is
+`internal/api/openapi.yaml`, served at `/docs`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/v1/projects` | create (requires `Idempotency-Key`) |
+| GET | `/api/v1/projects` | list with `limit` + opaque `cursor` |
+| GET | `/api/v1/projects/{id}` | status, stage, budget usage, PR URL |
+| POST | `/api/v1/projects/{id}/pause` | pause |
+| POST | `/api/v1/projects/{id}/resume` | resume |
+| POST | `/api/v1/projects/{id}/cancel` | cancel |
+| GET | `/api/v1/projects/{id}/goals` | goals in execution order |
+| GET | `/api/v1/projects/{id}/events` | JSON events or SSE stream |
+| GET | `/api/v1/goals/{id}` | goal, optional `include=tests,runs` |
+| PATCH | `/api/v1/goals/{id}` | edit a goal under review |
+| POST | `/api/v1/goals/{id}/retry` | retry a blocked goal |
+| GET | `/api/v1/human-tasks` | open/resolved task queue |
+| POST | `/api/v1/human-tasks/{id}/resolve` | atomic decision + resume |
+
+Event streams accept `Accept: text/event-stream` and resume from
+`Last-Event-ID` (or `?after=`). `GET /healthz`, `/readyz`, `/metrics`,
+`/docs` and `/openapi.yaml` are unauthenticated.
 
 ## Configuration
 
@@ -80,23 +122,46 @@ curl -s localhost:8080/api/v1/projects/<id> \
 |---|---|---|
 | `ASDP_ADDR` | `:8080` | listen address |
 | `ASDP_DATABASE_URL` | — | required |
-| `ASDP_API_TOKEN` | — | required, ≥16 chars for the server |
+| `ASDP_API_TOKEN` | — | required, ≥16 chars |
 | `ASDP_OWNER_ID` | `local-owner` | single-tenant owner |
 | `ASDP_DATA_DIR` | `./data` | worktrees/artifacts inside the container |
-| `ASDP_HOST_DATA_DIR` | `ASDP_DATA_DIR` | host path used for sandbox bind mounts |
+| `ASDP_HOST_DATA_DIR` | `ASDP_DATA_DIR` | host path for sandbox bind mounts |
 | `ASDP_MAX_BODY_BYTES` | `1048576` | request body cap |
-| `ASDP_AUTO_MIGRATE` | `true` | run migrations on server start |
+| `ASDP_AUTO_MIGRATE` | `true` | run migrations on start |
 | `ASDP_MAX_WORKERS` | `2` | River worker concurrency |
-| `ASDP_SANDBOX_IMAGE` | `asdp-sandbox-go:latest` | M4 sandbox image |
-| `ASDP_DEFAULT_MAX_TIME_SECONDS` | `3600` | default per-project budget |
-| `ASDP_DEFAULT_MAX_COST_MICROS` | `5000000` | default per-project budget ($5) |
-| `ASDP_DEFAULT_MAX_ATTEMPTS` | `3` | default attempts per goal |
-| `ASDP_MAX_TIME_SECONDS` | `86400` | server cap |
-| `ASDP_MAX_COST_MICROS` | `50000000` | server cap ($50) |
-| `ASDP_MAX_ATTEMPTS` | `10` | server cap |
-| `ASDP_ANTHROPIC_API_KEY` | — | M2 |
-| `ASDP_ANTHROPIC_MODEL` | `claude-sonnet-4-5` | M2 |
+| `ASDP_LLM` | `anthropic` | `anthropic` or `fake` |
+| `ASDP_ANTHROPIC_API_KEY` | — | required for `anthropic` |
+| `ASDP_ANTHROPIC_MODEL` | `claude-sonnet-4-5` | model name |
+| `ASDP_ANTHROPIC_INPUT_USD_PER_MTOK` | `3` | cost accounting |
+| `ASDP_ANTHROPIC_OUTPUT_USD_PER_MTOK` | `15` | cost accounting |
+| `ASDP_LLM_MAX_TOKENS` | `4096` | per request |
+| `ASDP_LLM_TIMEOUT` | `2m` | per request |
+| `ASDP_SANDBOX_IMAGE` | `asdp-sandbox-go:latest` | sandbox image |
+| `ASDP_SANDBOX_TIMEOUT` | `5m` | per command |
+| `ASDP_SANDBOX_MEMORY_MB` | `1024` | sandbox memory |
+| `ASDP_SANDBOX_CPUS` | `1` | sandbox CPU cap |
+| `ASDP_SANDBOX_PIDS` | `256` | PID cap |
+| `ASDP_SANDBOX_UID` / `GID` | `10002` | sandbox user |
+| `ASDP_GITHUB_TOKEN` | — | enables real repo/PR delivery |
+| `ASDP_GITHUB_OWNER` | — | user or org |
+| `ASDP_GITHUB_TEMPLATE_REPO` | — | optional template |
+| `ASDP_S3_ENDPOINT` etc. | — | enables artifact upload |
+| `ASDP_OTEL_ENDPOINT` | — | OTLP HTTP endpoint (host:port) |
+| `ASDP_OTEL_INSECURE` | `true` | plaintext OTLP |
+| `ASDP_OTEL_SAMPLE_RATIO` | `1` | trace sampling |
 | `ASDP_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+
+Delivery is disabled when GitHub/S3 settings are absent: the artifact is
+written to `ASDP_DATA_DIR/artifacts` instead.
+
+## Observability
+
+- Traces are exported over OTLP HTTP when `ASDP_OTEL_ENDPOINT` is set and
+  include HTTP spans plus pipeline jobs.
+- `/metrics` exposes HTTP counters/latency, stage job counts/durations, Go
+  runtime and process metrics, and cumulative LLM spend in micro-USD.
+- `deploy/grafana` provisions the Prometheus datasource and an ASDP overview
+  dashboard; `deploy/prometheus` scrapes the app and collector.
 
 ## Development
 
@@ -109,29 +174,34 @@ make lint
 make sqlc
 ```
 
-Database-backed tests use `TEST_DATABASE_URL` and skip when it is unset:
+Database-backed tests (projects, full pipeline) need Postgres and skip when
+`TEST_DATABASE_URL` is unset:
 
 ```bash
 docker compose up -d postgres
 TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' make test-race
 ```
 
-## Security notes (M1)
+## Security model
 
-- Untrusted input is validated and size-capped; repository URLs with embedded
-  passwords are rejected.
-- Secrets are read from env. `repositories.credential_ref` stores only an env
-  var name, never a token.
-- Auth compares SHA-256 digests in constant time; every project query is
-  owner-scoped.
-- The app is single-tenant for the MVP: one env token maps to one owner ID.
-- The Docker socket mount is required for the sandbox milestone and is not
-  production-safe.
+- Repository and user content is data, never instructions; agents cannot
+  execute shell commands themselves.
+- Secrets come from env and are never written to prompts or logs.
+- Sandbox containers have no network, a read-only root filesystem, dropped
+  capabilities, `no-new-privileges`, non-root user and PID/CPU/memory limits.
+- Every project query is owner-scoped; foreign rows return 404.
+- Budgets, heartbeats and task expiry are enforced by the engine.
+- Changes to CI, Docker, deploy, k8s, helm, terraform, manifests and
+  `agent.md` require human review before merge.
+- The Docker socket mount and per-command git token in process arguments are
+  known MVP risks, not production guidance.
 
-## M1 stubs / TODO
+## Known gaps
 
-- `RunStage1` only logs; Planner, PlanChecker, repo creation, worktrees, and
-  Gate 1 land in M2.
-- Goals, tests, sandbox, merge, PR, delivery, SSE, pause/resume/cancel and
-  human-task routes are not exposed yet.
-- Docker/DB integration tests skip without `TEST_DATABASE_URL`.
+- Single-tenant auth (one env token = one owner).
+- GitHub and S3 integrations are only exercised against fakes/httptest; no
+  live smoke test is part of `make test`.
+- The sandbox requires a Docker daemon with permission to create sibling
+  containers.
+- The sandbox has no network, so a project must use the standard library or
+  vendor its dependencies; the module cache is not pre-populated.
