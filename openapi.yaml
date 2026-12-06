@@ -3,59 +3,119 @@ info:
   title: ASDP API
   version: 1.0.0
   description: |
-    Autonomous Software Delivery Platform. The orchestrator is deterministic Go;
-    LLM agents only make judgment calls (planning, tests, implementation, merge
-    resolution).
+    Autonomous Software Delivery Platform (ASDP).
 
-    Every `/api/v1` endpoint requires `Authorization: Bearer $ASDP_API_TOKEN`.
-    Errors always use `{"error":{"code":"...","message":"..."}}`.
+    The orchestrator is deterministic Go; LLM agents only make judgment calls
+    (planning, tests, implementation, merge resolution). This document is the
+    complete HTTP contract for the `/api/v1` surface.
+
+    ## Authentication
+    Every `/api/v1` operation requires a bearer token:
+    `Authorization: Bearer $ASDP_API_TOKEN`.
+
+    ## Errors
+    Every non-2xx response uses the same shape:
+
+    ```json
+    {"error":{"code":"not_found","message":"project not found"}}
+    ```
+
+    ## Pagination
+    List endpoints accept `limit` and an opaque `cursor`. The response includes
+    `next_cursor` when more rows are available.
+
+    ## Idempotency
+    `POST /projects` requires an `Idempotency-Key` header. Replaying the same key
+    with the same body returns the original project; replaying it with a
+    different body returns `409 idempotency_conflict`.
+  contact:
+    name: ASDP
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
 servers:
-  - url: http://localhost:8080/api/v1
+  - url: /api/v1
+    description: Same origin as the Swagger UI (http://localhost:8080 when using Compose)
 security:
   - bearerAuth: []
+tags:
+  - name: Projects
+    description: Project lifecycle and progress
+  - name: Goals
+    description: Goal inspection, editing and retry
+  - name: Human tasks
+    description: Approval and escalation queue
+  - name: Events
+    description: Project event log and SSE stream
 paths:
   /projects:
     post:
+      tags: [Projects]
+      operationId: createProject
       summary: Create a project
-      description: Requires an `Idempotency-Key` header. Reusing a key with a different body returns 409.
+      description: |
+        Starts the pipeline. Requires `Idempotency-Key`. The response is
+        `202 Accepted`; poll `GET /projects/{id}` or stream
+        `GET /projects/{id}/events` for progress.
       parameters:
         - in: header
           name: Idempotency-Key
           required: true
-          schema: { type: string, maxLength: 128 }
+          description: Opaque key scoped to the authenticated owner.
+          schema: { type: string, minLength: 1, maxLength: 128 }
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/CreateProjectRequest' }
+            examples:
+              full:
+                value:
+                  name: demo
+                  description: Build a small demo service
+                  prompt: Create a Go service that exposes GET /hello and returns JSON.
+                  autonomy: full
+              gated:
+                value:
+                  name: gated-demo
+                  description: Build a small demo service with approvals
+                  prompt: Create a Go service that exposes GET /hello and returns JSON.
+                  autonomy: gated
+                  limits:
+                    max_time_seconds: 3600
+                    max_cost_micros: 5000000
+                    max_attempts_per_goal: 3
       responses:
         '202':
-          description: Accepted
+          description: Project accepted and queued
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectEnvelope' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
     get:
+      tags: [Projects]
+      operationId: listProjects
       summary: List projects
       parameters:
-        - in: query
-          name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-        - in: query
-          name: cursor
-          schema: { type: string }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
       responses:
         '200':
-          description: Projects
+          description: Projects owned by the authenticated token
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /projects/{id}:
     get:
+      tags: [Projects]
+      operationId: getProject
       summary: Get a project and its progress
       parameters:
         - $ref: '#/components/parameters/ProjectID'
@@ -65,10 +125,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
   /projects/{id}/pause:
     post:
+      tags: [Projects]
+      operationId: pauseProject
       summary: Pause a project
+      description: Stops new stage work. Running work finishes; resume continues at the current stage.
       parameters:
         - $ref: '#/components/parameters/ProjectID'
       responses:
@@ -77,9 +142,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /projects/{id}/resume:
     post:
+      tags: [Projects]
+      operationId: resumeProject
       summary: Resume a paused project
       parameters:
         - $ref: '#/components/parameters/ProjectID'
@@ -89,10 +158,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /projects/{id}/cancel:
     post:
+      tags: [Projects]
+      operationId: cancelProject
       summary: Cancel a project
+      description: Cancels the project and all of its open human tasks.
       parameters:
         - $ref: '#/components/parameters/ProjectID'
       responses:
@@ -101,9 +175,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProjectEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /projects/{id}/goals:
     get:
+      tags: [Goals]
+      operationId: listProjectGoals
       summary: List a project's goals in execution order
       parameters:
         - $ref: '#/components/parameters/ProjectID'
@@ -113,46 +191,66 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GoalList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /projects/{id}/events:
     get:
-      summary: Read project events
+      tags: [Events]
+      operationId: listProjectEvents
+      summary: Read project events or open an SSE stream
       description: |
         Returns JSON by default. Sends `text/event-stream` when requested with
-        `Accept: text/event-stream`. Resume a stream with `Last-Event-ID`.
+        `Accept: text/event-stream`. Resume a stream with `Last-Event-ID` or
+        `?after=`. Streams emit a `: ping` comment every 15 seconds.
       parameters:
         - $ref: '#/components/parameters/ProjectID'
         - in: header
           name: Last-Event-ID
-          schema: { type: integer, format: int64 }
+          description: Resume after this event id.
+          schema: { type: integer, format: int64, minimum: 0 }
         - in: query
           name: after
-          schema: { type: integer, format: int64, default: 0 }
+          description: Resume after this event id (overrides `Last-Event-ID`).
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
       responses:
         '200':
-          description: Events or an event stream
+          description: Event list or SSE stream
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EventList' }
             text/event-stream:
-              schema: { type: string }
+              schema:
+                type: string
+                description: |
+                  Server-sent events. Each frame has `id`, `event` and `data`
+                  fields; `data` is the JSON `Event` schema.
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /goals/{id}:
     get:
+      tags: [Goals]
+      operationId: getGoal
       summary: Get a goal, optionally with tests and runs
       parameters:
         - $ref: '#/components/parameters/GoalID'
         - in: query
           name: include
           description: Comma-separated values `tests,runs`.
-          schema: { type: string }
+          schema: { type: string, example: "tests,runs" }
       responses:
         '200':
           description: Goal
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GoalEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
-      summary: Edit a goal while awaiting human review or while blocked
+      tags: [Goals]
+      operationId: patchGoal
+      summary: Edit a goal while awaiting human review
       parameters:
         - $ref: '#/components/parameters/GoalID'
       requestBody:
@@ -166,10 +264,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GoalEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
   /goals/{id}/retry:
     post:
+      tags: [Goals]
+      operationId: retryGoal
       summary: Retry a blocked goal with optional guidance
       parameters:
         - $ref: '#/components/parameters/GoalID'
@@ -184,9 +288,16 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GoalEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
   /human-tasks:
     get:
+      tags: [Human tasks]
+      operationId: listHumanTasks
       summary: List human tasks
       parameters:
         - in: query
@@ -194,19 +305,24 @@ paths:
           schema:
             type: string
             enum: [open, resolved, expired, cancelled]
-        - in: query
-          name: limit
-          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - $ref: '#/components/parameters/HumanTaskLimit'
       responses:
         '200':
           description: Human tasks
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HumanTaskList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /human-tasks/{id}/resolve:
     post:
+      tags: [Human tasks]
+      operationId: resolveHumanTask
       summary: Resolve a human task atomically
-      description: Closes the task, applies the decision, writes an event and enqueues work in one transaction.
+      description: |
+        Closes the task, applies the decision, writes an event and enqueues work
+        in one transaction. Valid decisions are the task's `options`; a decision
+        outside that set returns `422`.
       parameters:
         - in: path
           name: id
@@ -223,13 +339,18 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HumanTaskEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '422': { $ref: '#/components/responses/ValidationFailed' }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
+      description: Set `ASDP_API_TOKEN` and send it as a bearer token.
   parameters:
     ProjectID:
       in: path
@@ -241,9 +362,22 @@ components:
       name: id
       required: true
       schema: { type: string, format: uuid }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    HumanTaskLimit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Cursor:
+      in: query
+      name: cursor
+      description: Opaque cursor from a previous `next_cursor`.
+      schema: { type: string }
   responses:
     BadRequest:
-      description: Invalid request
+      description: Malformed request
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -267,6 +401,16 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
+    UnsupportedMediaType:
+      description: Body is not `application/json`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    PayloadTooLarge:
+      description: Request body exceeds `ASDP_MAX_BODY_BYTES`
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
     ErrorResponse:
       type: object
@@ -276,8 +420,12 @@ components:
           type: object
           required: [code, message]
           properties:
-            code: { type: string }
-            message: { type: string }
+            code:
+              type: string
+              example: not_found
+            message:
+              type: string
+              example: project not found
     CreateProjectRequest:
       type: object
       required: [name, description, prompt, autonomy]
@@ -288,10 +436,16 @@ components:
         autonomy:
           type: string
           enum: [full, gated, step]
+          description: |
+            `full` runs without gates. `gated` requires plan, test and final
+            approval. `step` also requires approval before each goal.
         repo:
           type: object
           properties:
-            url: { type: string, maxLength: 500 }
+            url:
+              type: string
+              maxLength: 500
+              description: Existing repository URL; empty starts a new local repository.
         limits:
           type: object
           properties:
@@ -306,7 +460,7 @@ components:
         status:
           type: string
           enum: [Starting, Planning, AwaitingHuman, Ongoing, Integrating, Packaging, Completed, Paused, Error, Cancelled]
-        stage: { type: integer }
+        stage: { type: integer, minimum: 1, maximum: 5 }
         autonomy: { type: string, enum: [full, gated, step] }
         max_time_seconds: { type: integer, format: int64 }
         max_cost_micros: { type: integer, format: int64 }
@@ -328,7 +482,9 @@ components:
         data:
           type: array
           items: { $ref: '#/components/schemas/Project' }
-        next_cursor: { type: string }
+        next_cursor:
+          type: string
+          description: Present when more projects are available.
     Goal:
       type: object
       properties:
@@ -442,7 +598,10 @@ components:
       type: object
       required: [decision]
       properties:
-        decision: { type: string, maxLength: 40 }
+        decision:
+          type: string
+          maxLength: 40
+          description: One of the task's `options`.
         note: { type: string, maxLength: 4000 }
     Event:
       type: object
@@ -452,7 +611,7 @@ components:
         goal_id: { type: string, format: uuid, nullable: true }
         actor_type: { type: string, enum: [system, bot, human] }
         actor_id: { type: string }
-        type: { type: string }
+        type: { type: string, example: goal.passed }
         payload: { type: object, additionalProperties: true }
         created_at: { type: string, format: date-time }
     EventList:

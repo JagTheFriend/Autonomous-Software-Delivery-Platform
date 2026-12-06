@@ -1,14 +1,6 @@
 // Package api serves the OpenAPI specification and a Swagger UI page.
 package api
 
-import _ "embed"
-
-// openAPISpec is the checked-in contract for every route, auth rule, error and
-// payload shape.
-//
-//go:embed openapi.yaml
-var openAPISpec []byte
-
 const swaggerUI = `<!doctype html>
 <html lang="en">
 <head>

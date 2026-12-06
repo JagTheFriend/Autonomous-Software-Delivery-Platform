@@ -34,15 +34,33 @@ approval, `step` also requires approval before each goal.
 
 ## Quick start (Docker Compose)
 
+Prerequisites: Docker Engine with Compose v2, and your user able to talk to the
+Docker socket (`docker info` must work). The app starts sibling sandbox
+containers, so rootless or restricted Docker setups need extra configuration.
+
 ```bash
+# 1. Pick any token with at least 16 characters.
 export ASDP_API_TOKEN="$(openssl rand -hex 24)"
+
+# 2. Build the sandbox image and start Postgres, the app, and telemetry.
 make up
+
+# 3. Check it is alive.
 curl -s localhost:8080/healthz
 ```
 
 `make up` builds the sandbox image, then starts Postgres, the app, an
 OpenTelemetry collector, Prometheus and Grafana. The deterministic demo uses
 `ASDP_LLM=fake` by default and needs no API key.
+
+Useful commands:
+
+```bash
+docker compose ps                 # service status
+docker compose logs -f app        # orchestrator logs
+docker compose down               # stop, keep volumes
+docker compose down -v            # stop and delete Postgres/telemetry data
+```
 
 - API: <http://localhost:8080>
 - Swagger UI: <http://localhost:8080/docs>
@@ -94,7 +112,17 @@ its container and translates to `ASDP_HOST_DATA_DIR` for `docker run`.
 
 All `/api/v1` routes require `Authorization: Bearer $ASDP_API_TOKEN`. Errors
 always use `{"error":{"code","message"}}`. The full contract is
-`internal/api/openapi.yaml`, served at `/docs`.
+[`openapi.yaml`](openapi.yaml) at the repository root, served at `/docs`
+(Swagger UI) and `/openapi.yaml`. `swagger.yaml` is a symlink to the same
+document for tools that expect that filename.
+
+To inspect or edit it with Swagger tooling:
+
+```bash
+# Swagger Editor (browser) — paste openapi.yaml, or run locally:
+npx --yes @redocly/cli@latest lint openapi.yaml
+npx --yes @redocly/cli@latest preview-docs openapi.yaml
+```
 
 | Method | Path | Purpose |
 |---|---|---|

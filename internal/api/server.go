@@ -11,6 +11,7 @@ import (
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
+	"jagthefriend/ocds"
 	"jagthefriend/ocds/internal/config"
 	"jagthefriend/ocds/internal/domain"
 	"jagthefriend/ocds/internal/goals"
@@ -104,7 +105,7 @@ func New(cfg config.Config, projectService ProjectService, goalService GoalServi
 		e.GET("/metrics", echo.WrapHandler(telemetry.MetricsHandler()))
 	}
 	e.GET("/openapi.yaml", func(c *echo.Context) error {
-		return c.Blob(http.StatusOK, "application/yaml", openAPISpec)
+		return c.Blob(http.StatusOK, "application/yaml", ocds.OpenAPISpec)
 	})
 	e.GET("/docs", func(c *echo.Context) error {
 		return c.HTML(http.StatusOK, swaggerUI)

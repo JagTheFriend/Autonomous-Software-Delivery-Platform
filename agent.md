@@ -91,7 +91,7 @@ Keep `go build ./...`, `go vet ./...`, `go test -race ./...` and
   state transitions, signing and sandbox flags need tests.
 - Keep changes small. Do not add unrequested features, dependencies or
   configuration.
-- Update `internal/api/openapi.yaml` whenever a route or payload changes.
+- Update `openapi.yaml` (repository root) whenever a route or payload changes.
 
 ## Demo mode
 
