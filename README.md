@@ -5,6 +5,9 @@ The orchestrator is deterministic Go; LLM agents only make judgment calls
 (planning, tests, implementation, merge resolution). Design details live in
 [PLAN.md](PLAN.md); repo conventions live in [agent.md](agent.md).
 
+**Status:** MVP complete. The API, pipeline, sandbox, delivery and observability
+are implemented and covered by tests. Known gaps are listed at the end.
+
 ## Pipeline
 
 1. **Stage 1 — Plan.** The planner returns a dependency-ordered goal list.
@@ -25,6 +28,22 @@ The orchestrator is deterministic Go; LLM agents only make judgment calls
 Autonomy: `full` skips human gates, `gated` requires plan, test and final
 approval, `step` also requires approval before each goal.
 
+### Human gates
+
+| Task | Options | On expiry |
+|---|---|---|
+| `PlanApproval` | `approve`, `reject` | cancel |
+| `GoalApproval` | `approve`, `reject` | pause |
+| `TestReview` | `approve`, `request_changes`, `reject` | pause |
+| `BlockedGoal` | `retry`, `skip`, `cancel` | fail |
+| `MergeConflict` | `retry`, `skip`, `cancel` | fail |
+| `FinalReview` | `approve`, `request_changes`, `reject` | pause |
+
+Resolve a task with `POST /api/v1/human-tasks/{id}/resolve`. The decision must
+be one of the task's `options`; anything else returns `422`. Resolution is
+atomic: the task closes, the decision is applied, an event is written, and the
+next stage is enqueued in one transaction.
+
 ## Architecture
 
 ```text
@@ -44,6 +63,17 @@ Postgres is the source of truth. A stage transition, its event row and the next
 River job are written in one transaction, so a crash cannot leave a half-applied
 state. LLM agents return structured JSON; Go validates it and owns every state
 change, retry, budget check and timeout.
+
+**Request lifecycle**
+
+1. `POST /api/v1/projects` authenticates the bearer token, validates the body,
+   stores the project + `project.created` event + stage-1 job in one
+   transaction, and returns `202`.
+2. A River worker picks up the stage and calls the orchestrator.
+3. Each stage re-reads stored state, so retries and restarts are safe. A
+   project on another stage, paused, or terminal is left alone.
+4. Clients poll `GET /projects/{id}` or stream `GET /projects/{id}/events`
+   with `Accept: text/event-stream`.
 
 ## Requirements
 
@@ -131,11 +161,16 @@ containers. This is an MVP-only trust decision; do not do this in production.
 docker compose up -d postgres
 export ASDP_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable'
 export ASDP_API_TOKEN="$(openssl rand -hex 24)"
+export ASDP_OWNER_ID=local-owner
 export ASDP_LLM=fake
+export ASDP_HOST_DATA_DIR="$(pwd)/data"
 make sandbox-image
 make migrate
 go run ./cmd/asdp
 ```
+
+`ASDP_HOST_DATA_DIR` must be an absolute host path when the app itself runs in
+a container. For `go run` on the host it can equal `ASDP_DATA_DIR`.
 
 ### Docker path caveat
 
@@ -180,6 +215,19 @@ npx --yes @redocly/cli@latest preview-docs openapi.yaml
 Event streams accept `Accept: text/event-stream` and resume from
 `Last-Event-ID` (or `?after=`). `GET /healthz`, `/readyz`, `/metrics`,
 `/docs` and `/openapi.yaml` are unauthenticated.
+
+**Project status and stage**
+
+| Field | Values |
+|---|---|
+| `status` | `Starting`, `Planning`, `AwaitingHuman`, `Ongoing`, `Integrating`, `Packaging`, `Completed`, `Paused`, `Error`, `Cancelled` |
+| `stage` | `1` plan, `2` tests, `3` implement, `4` integrate, `5` deliver |
+| goal `status` | `Pending`, `Ready`, `InProgress`, `Testing`, `Passed`, `Merged`, `Blocked`, `Failed` |
+
+`POST /projects` requires `Idempotency-Key`. Replaying the same key with the
+same body returns the original project; replaying it with a different body
+returns `409 idempotency_conflict`. List endpoints use `limit` plus an opaque
+`cursor` and return `next_cursor` when more rows exist.
 
 ## Configuration
 
@@ -266,7 +314,13 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 - Single-tenant auth (one env token = one owner).
 - GitHub and S3 integrations are only exercised against fakes/httptest; no
   live smoke test is part of `make test`.
+- The Compose stack and real sibling sandbox containers were not exercised end
+  to end in the development environment; the Docker daemon was inaccessible
+  there. The sandbox arguments and the API/pipeline were tested with fakes and
+  a command shim.
 - The sandbox requires a Docker daemon with permission to create sibling
-  containers.
-- The sandbox has no network, so a project must use the standard library or
+  containers. It has no network, so a project must use the standard library or
   vendor its dependencies; the module cache is not pre-populated.
+- The `bots` table is an unused schema placeholder.
+- River horizontal scaling, GitHub webhooks and branch protection are future
+  work.

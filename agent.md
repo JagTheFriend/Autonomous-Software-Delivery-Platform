@@ -9,18 +9,34 @@ orchestrator — not an LLM — owns state transitions, retries, budgets, gates 
 delivery. LLM agents are limited to four judgment calls: planning, writing
 tests, implementing a goal, and resolving merge conflicts.
 
-Read `PLAN.md` for the full design. The code is a modular monolith rooted at
-`jagthefriend/ocds` with a single binary in `cmd/asdp`.
+The MVP is implemented on branch `stage-1`. Read [PLAN.md](PLAN.md) for the
+design record and [README.md](README.md) for setup and usage. The code is a
+modular monolith rooted at `jagthefriend/ocds` with a single binary in
+`cmd/asdp`.
+
+## Doc map
+
+| File | Audience | Update when |
+|---|---|---|
+| `README.md` | operators and API users | setup, env vars, endpoints, demo flow changes |
+| `PLAN.md` | contributors | architecture, data model, pipeline or scope changes |
+| `agent.md` | coding agents and reviewers | conventions, invariants, commands change |
+| `openapi.yaml` | API consumers | any route, request, response or error changes |
+| `examples/create-project.json` | demo users | request shape changes |
+
+`openapi.yaml` is the single source of truth. `swagger.yaml` is a symlink to
+it. Do not create a second copy under `internal/`.
 
 ## Layout
 
 | Path | Responsibility |
 |---|---|
-| `cmd/asdp` | wiring, startup, migrations, shutdown |
-| `internal/api` | Echo v5 routes, auth, JSON error contract, SSE, OpenAPI |
-| `internal/orchestrator` | stage state machine (`stage1`–`stage5`) and gates |
+| `cmd/asdp` | wiring, flags (`serve`, `migrate`), startup, shutdown |
+| `docs.go` | embeds root `openapi.yaml` as `ocds.OpenAPISpec` |
+| `internal/api` | Echo v5 routes, auth, JSON error contract, SSE, Swagger UI |
+| `internal/orchestrator` | stage state machine (`stage1.go`–`stage5.go`) and gates |
 | `internal/agents` | planner, tester, worker, resolver + output validation |
-| `internal/llm` | Anthropic client and deterministic `fake` demo |
+| `internal/llm` | Anthropic HTTP client and deterministic `fake` demo |
 | `internal/goals`, `internal/humantasks`, `internal/projects` | services |
 | `internal/store` | pgx pool, goose/River migrations, sqlc queries |
 | `internal/git` | git CLI wrapper (worktrees, merge, push) |
@@ -29,7 +45,9 @@ Read `PLAN.md` for the full design. The code is a modular monolith rooted at
 | `internal/queue` | River stage jobs |
 | `internal/observability` | OpenTelemetry traces + Prometheus metrics |
 | `db/migrations` | schema source of truth |
+| `sandbox` | untrusted code/test image |
 | `deploy` | Prometheus, Grafana and OpenTelemetry collector config |
+| `examples` | demo request bodies |
 
 ## Commands
 
@@ -40,6 +58,7 @@ make test-race        # race detector
 make vet
 make lint             # golangci-lint
 make sqlc             # regenerate after editing internal/store/queries
+make migrate          # apply migrations using DB_URL
 make sandbox-image    # build the sandbox image
 make up / make down   # compose (app, postgres, prometheus, grafana, otel)
 ```
@@ -52,6 +71,12 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 
 Keep `go build ./...`, `go vet ./...`, `go test -race ./...` and
 `golangci-lint run` green before committing.
+
+Validate the API contract before changing it:
+
+```bash
+npx --yes @redocly/cli@latest lint openapi.yaml
+```
 
 ## Non-negotiable invariants
 
@@ -73,10 +98,13 @@ Keep `go build ./...`, `go vet ./...`, `go test -race ./...` and
 8. **Budget, heartbeat and expiry checks are enforced in code**, before and
    after each expensive step.
 9. **Sensitive paths require human review.** Changes under CI, Docker,
-   deploy, k8s, helm, terraform, manifests and `agent.md` cannot be merged
-   without an approved review task. See `internal/orchestrator/files.go`.
+   deploy, k8s, helm, terraform, manifests, dependency files, `agent.md` and
+   `_test.go` files cannot be merged without an approved review task. See
+   `internal/orchestrator/files.go`.
 10. **Sandbox is hostile by default:** no network, non-root, read-only root
     filesystem, dropped capabilities, PID/CPU/memory limits.
+11. **Stage transitions are transactional.** Status, event and next job move
+    together. Do not enqueue outside the transaction that writes the state.
 
 ## Conventions
 
@@ -91,10 +119,26 @@ Keep `go build ./...`, `go vet ./...`, `go test -race ./...` and
   state transitions, signing and sandbox flags need tests.
 - Keep changes small. Do not add unrequested features, dependencies or
   configuration.
-- Update `openapi.yaml` (repository root) whenever a route or payload changes.
+- Update `openapi.yaml` whenever a route or payload changes; keep `README.md`
+  and `PLAN.md` in sync with behavior.
+
+## Definition of done
+
+A change is complete when:
+
+- `go build ./...`, `go vet ./...` and `golangci-lint run` pass.
+- `go test -race ./...` passes, including DB tests when `TEST_DATABASE_URL` is
+  available.
+- New behavior has a test; changed behavior has an updated test.
+- `openapi.yaml` and the relevant Markdown docs are updated.
+- No secrets, generated artifacts or `data/` files are committed.
 
 ## Demo mode
 
 `ASDP_LLM=fake` runs the deterministic demo: one goal, a failing
 `feature_test.go`, then a worker that writes `feature.txt`. It requires no API
 key and is the fastest way to exercise the pipeline end to end.
+
+For a gated run, resolve tasks through `POST /api/v1/human-tasks/{id}/resolve`
+with one of the task's `options` (`approve`, `request_changes`, `reject`,
+`retry`, `skip`, `cancel`). See PLAN.md for the full matrix.
