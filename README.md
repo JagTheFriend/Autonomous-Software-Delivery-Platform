@@ -25,6 +25,26 @@ The orchestrator is deterministic Go; LLM agents only make judgment calls
 Autonomy: `full` skips human gates, `gated` requires plan, test and final
 approval, `step` also requires approval before each goal.
 
+## Architecture
+
+```text
+client ──HTTP──> Echo API ──transaction──> PostgreSQL (projects, goals,
+                    │                       events, human_tasks, tests)
+                    │                              │
+                    └── enqueue stage ──> River queue ──> worker
+                                                           │
+                                              deterministic orchestrator
+                                              ├─ agents ──> LLM (JSON only)
+                                              ├─ git CLI (branches, merges)
+                                              ├─ Docker sandbox (tests)
+                                              └─ delivery (GitHub / S3 / zip)
+```
+
+Postgres is the source of truth. A stage transition, its event row and the next
+River job are written in one transaction, so a crash cannot leave a half-applied
+state. LLM agents return structured JSON; Go validates it and owns every state
+change, retry, budget check and timeout.
+
 ## Requirements
 
 - Go 1.27+
@@ -60,6 +80,23 @@ docker compose ps                 # service status
 docker compose logs -f app        # orchestrator logs
 docker compose down               # stop, keep volumes
 docker compose down -v            # stop and delete Postgres/telemetry data
+```
+
+Use a real model and real delivery by exporting variables before `make up`:
+
+```bash
+export ASDP_LLM=anthropic
+export ASDP_ANTHROPIC_API_KEY=sk-ant-...
+# optional: push a real repo / open a PR
+export ASDP_GITHUB_TOKEN=ghp_...
+export ASDP_GITHUB_OWNER=your-user-or-org
+export ASDP_GITHUB_TEMPLATE_REPO=owner/template
+# optional: upload artifacts to S3
+export ASDP_S3_ENDPOINT=https://s3.amazonaws.com
+export ASDP_S3_BUCKET=your-bucket
+export ASDP_S3_ACCESS_KEY=...
+export ASDP_S3_SECRET_KEY=...
+make up
 ```
 
 - API: <http://localhost:8080>
