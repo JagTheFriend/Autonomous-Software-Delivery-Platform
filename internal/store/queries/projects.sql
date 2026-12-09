@@ -70,9 +70,6 @@ SET cost_micros = cost_micros + $2, updated_at = now()
 WHERE id = $1
 RETURNING cost_micros;
 
--- name: SetProjectPRURL :exec
-UPDATE projects SET pr_url = $2, updated_at = now() WHERE id = $1;
-
 -- name: SetProjectArtifact :exec
 UPDATE projects SET artifact_url = $2, updated_at = now() WHERE id = $1;
 

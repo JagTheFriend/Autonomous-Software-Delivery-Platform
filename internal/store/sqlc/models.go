@@ -86,7 +86,6 @@ type Project struct {
 	PausedFromStatus   *string    `json:"paused_from_status"`
 	StartedAt          *time.Time `json:"started_at"`
 	CompletedAt        *time.Time `json:"completed_at"`
-	PrUrl              *string    `json:"pr_url"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 	ArtifactUrl        *string    `json:"artifact_url"`

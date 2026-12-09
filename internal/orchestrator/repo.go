@@ -46,24 +46,7 @@ func (e *Engine) ensureRepo(ctx context.Context, p domain.Project) (domain.Repos
 
 	switch {
 	case repo.URL != "":
-		if err := e.git.Clone(ctx, repo.URL, dir, e.cfg.GitHubToken); err != nil {
-			return domain.Repository{}, err
-		}
-	case e.codehost != nil && e.cfg.GitHubToken != "":
-		created, err := e.codehost.CreateRepo(ctx, slug(p.Name))
-		if err != nil {
-			return domain.Repository{}, fmt.Errorf("create remote repository: %w", err)
-		}
-		if err := e.git.Clone(ctx, created.URL, dir, e.cfg.GitHubToken); err != nil {
-			return domain.Repository{}, err
-		}
-		repo.URL = created.URL
-		repo.Provider = "github"
-		repo.DefaultBranch = created.DefaultBranch
-		if repo.DefaultBranch == "" {
-			repo.DefaultBranch = "main"
-		}
-		if err := e.saveRepo(ctx, p.ID, repo); err != nil {
+		if err := e.git.Clone(ctx, repo.URL, dir); err != nil {
 			return domain.Repository{}, err
 		}
 	default:

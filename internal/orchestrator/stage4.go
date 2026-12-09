@@ -3,13 +3,11 @@ package orchestrator
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"jagthefriend/ocds/internal/agents"
-	"jagthefriend/ocds/internal/codehost"
 	"jagthefriend/ocds/internal/domain"
 	"jagthefriend/ocds/internal/store"
 	"jagthefriend/ocds/internal/store/sqlc"
@@ -109,10 +107,6 @@ func (e *Engine) runStage4(ctx context.Context, p domain.Project) error {
 		}
 	}
 
-	if err := e.publishIntegration(ctx, p, repo, repoDir); err != nil {
-		e.log.Warn("integration publish failed", "project_id", p.ID, "error", err)
-	}
-
 	if e.requireGate(p.Autonomy) {
 		return e.store.WithTx(ctx, func(tx pgx.Tx, q *sqlc.Queries) error {
 			if err := q.SetProjectStage(ctx, sqlc.SetProjectStageParams{ID: p.ID, Stage: 5}); err != nil {
@@ -131,7 +125,6 @@ func (e *Engine) runStage4(ctx context.Context, p domain.Project) error {
 			}
 			if _, err := e.createTask(ctx, q, p, domain.TaskFinalReview, nil, map[string]any{
 				"project": p.Name,
-				"pr_url":  p.PRURL,
 			}, []string{"approve", "request_changes", "reject"}, "pause"); err != nil {
 				return err
 			}
@@ -268,39 +261,4 @@ func (e *Engine) escalateMerge(ctx context.Context, p domain.Project, g domain.G
 		return err
 	}
 	return errStop
-}
-
-func (e *Engine) publishIntegration(ctx context.Context, p domain.Project, repo domain.Repository, repoDir string) error {
-	if e.codehost == nil || !e.git.HasRemote(ctx, repoDir) {
-		return nil
-	}
-	if e.cfg.GitHubToken != "" {
-		if err := e.git.Push(ctx, repoDir, integrationBranch, e.cfg.GitHubToken); err != nil {
-			return err
-		}
-	}
-	base := repo.DefaultBranch
-	if base == "" {
-		base = "main"
-	}
-	url, err := e.codehost.OpenPR(ctx, codehostRepo(repo.URL, base), integrationBranch, base, "ASDP: "+p.Name, "Automated delivery by ASDP.")
-	if err != nil {
-		return err
-	}
-	if err := e.store.Queries.SetProjectPRURL(ctx, sqlc.SetProjectPRURLParams{ID: p.ID, PrUrl: &url}); err != nil {
-		return fmt.Errorf("store pull request url: %w", err)
-	}
-	return e.writeEvent(ctx, p.ID, nil, domain.EventPullRequestOpened, map[string]any{"url": url})
-}
-
-func codehostRepo(rawURL, defaultBranch string) codehost.Repo {
-	owner, name := "", ""
-	if u, err := url.Parse(rawURL); err == nil {
-		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-		if len(parts) >= 2 {
-			owner = parts[0]
-			name = strings.TrimSuffix(parts[1], ".git")
-		}
-	}
-	return codehost.Repo{Owner: owner, Name: name, URL: rawURL, DefaultBranch: defaultBranch}
 }

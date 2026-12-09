@@ -4,7 +4,6 @@ package git
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -15,7 +14,7 @@ import (
 
 type Client interface {
 	Init(ctx context.Context, dir string) error
-	Clone(ctx context.Context, url, dir, token string) error
+	Clone(ctx context.Context, url, dir string) error
 	AddWorktree(ctx context.Context, repoDir, worktree, branch string) error
 	CommitAll(ctx context.Context, worktree, message string) error
 	Clean(ctx context.Context, dir string) error
@@ -25,8 +24,6 @@ type Client interface {
 	AbortMerge(ctx context.Context, repoDir string) error
 	ConflictedFiles(ctx context.Context, repoDir string) ([]string, error)
 	ResolveConflicts(ctx context.Context, repoDir string) error
-	HasRemote(ctx context.Context, repoDir string) bool
-	Push(ctx context.Context, repoDir, branch, token string) error
 }
 
 type CLI struct {
@@ -47,17 +44,11 @@ func (c *CLI) Init(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (c *CLI) Clone(ctx context.Context, url, dir, token string) error {
+func (c *CLI) Clone(ctx context.Context, url, dir string) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { //nolint:gosec // sandbox user must read the repo
 		return fmt.Errorf("create clone parent: %w", err)
 	}
-	args := []string{"clone", "--quiet"}
-	if token != "" {
-		header := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-		args = append([]string{"-c", "http.extraHeader=Authorization: Basic " + header}, args...)
-	}
-	args = append(args, url, dir)
-	if _, err := c.run(ctx, "", args...); err != nil {
+	if _, err := c.run(ctx, "", "clone", "--quiet", url, dir); err != nil {
 		return fmt.Errorf("git clone: %w", err)
 	}
 	return nil
@@ -171,23 +162,6 @@ func (c *CLI) ResolveConflicts(ctx context.Context, repoDir string) error {
 		"commit", "--quiet", "--no-edit",
 	); err != nil {
 		return fmt.Errorf("git commit merge: %w", err)
-	}
-	return nil
-}
-
-func (c *CLI) HasRemote(ctx context.Context, repoDir string) bool {
-	out, err := c.run(ctx, repoDir, "remote")
-	return err == nil && strings.TrimSpace(out) != ""
-}
-
-func (c *CLI) Push(ctx context.Context, repoDir, branch, token string) error {
-	args := []string{"push", "--quiet", "origin", branch}
-	if token != "" {
-		header := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
-		args = append([]string{"-c", "http.extraHeader=Authorization: Basic " + header}, args...)
-	}
-	if _, err := c.run(ctx, repoDir, args...); err != nil {
-		return fmt.Errorf("git push: %w", err)
 	}
 	return nil
 }

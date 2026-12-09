@@ -39,9 +39,9 @@ it. Do not create a second copy under `internal/`.
 | `internal/llm` | Anthropic HTTP client and deterministic `fake` demo |
 | `internal/goals`, `internal/humantasks`, `internal/projects` | services |
 | `internal/store` | pgx pool, goose/River migrations, sqlc queries |
-| `internal/git` | git CLI wrapper (worktrees, merge, push) |
+| `internal/git` | git CLI wrapper (worktrees, merge, clone) |
 | `internal/sandbox` | hardened Docker runner + fake |
-| `internal/codehost`, `internal/delivery` | GitHub and S3 integrations |
+| `internal/delivery` | S3 artifact upload + fake |
 | `internal/queue` | River stage jobs |
 | `internal/observability` | OpenTelemetry traces + Prometheus metrics |
 | `db/migrations` | schema source of truth |

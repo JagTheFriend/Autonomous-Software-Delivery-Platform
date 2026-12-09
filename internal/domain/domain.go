@@ -122,7 +122,6 @@ const (
 	EventHumanTaskExpired  = "human_task.expired"
 	EventPlanRejected      = "plan.rejected"
 	EventMergeConflict     = "merge.conflict"
-	EventPullRequestOpened = "pull_request.opened"
 	EventArtifactUploaded  = "artifact.uploaded"
 )
 
@@ -152,7 +151,6 @@ type Project struct {
 	CompletedAt        *time.Time
 	PausedAt           *time.Time
 	PausedSeconds      int64
-	PRURL              *string
 	ArtifactURL        *string
 	LastError          *string
 	CreatedAt          time.Time

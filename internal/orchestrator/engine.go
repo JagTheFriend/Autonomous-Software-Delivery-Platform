@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"jagthefriend/ocds/internal/agents"
-	"jagthefriend/ocds/internal/codehost"
 	"jagthefriend/ocds/internal/delivery"
 	"jagthefriend/ocds/internal/domain"
 	"jagthefriend/ocds/internal/events"
@@ -51,8 +50,6 @@ type Config struct {
 	HumanTaskTTL   time.Duration
 	AgentTimeout   time.Duration
 	SandboxTimeout time.Duration
-	GitHubToken    string
-	GitHubOwner    string
 }
 
 type Engine struct {
@@ -65,7 +62,6 @@ type Engine struct {
 	resolver *agents.Resolver
 	git      git.Client
 	sandbox  sandbox.Runner
-	codehost codehost.Client
 	delivery delivery.Store
 	metrics  Metrics
 	log      *slog.Logger
@@ -83,7 +79,6 @@ type Deps struct {
 	Resolver *agents.Resolver
 	Git      git.Client
 	Sandbox  sandbox.Runner
-	Codehost codehost.Client
 	Delivery delivery.Store
 	Metrics  Metrics
 	Logger   *slog.Logger
@@ -110,7 +105,6 @@ func New(d Deps) *Engine {
 		resolver: d.Resolver,
 		git:      d.Git,
 		sandbox:  d.Sandbox,
-		codehost: d.Codehost,
 		delivery: d.Delivery,
 		metrics:  d.Metrics,
 		log:      logger,

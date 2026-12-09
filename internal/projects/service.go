@@ -408,8 +408,8 @@ func validateRepoURL(raw string) error {
 }
 
 func repoProvider(raw string) string {
-	if strings.Contains(strings.ToLower(raw), "github.com") {
-		return "github"
+	if raw != "" {
+		return "git"
 	}
 	return "local"
 }

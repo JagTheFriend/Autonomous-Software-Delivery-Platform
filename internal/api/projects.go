@@ -45,7 +45,6 @@ type projectResponse struct {
 	MaxAttemptsPerGoal int       `json:"max_attempts_per_goal"`
 	CostMicros         int64     `json:"cost_micros"`
 	TimeUsedSeconds    int64     `json:"time_used_seconds"`
-	PRURL              *string   `json:"pr_url,omitempty"`
 	ArtifactURL        *string   `json:"artifact_url,omitempty"`
 	LastError          *string   `json:"last_error,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
@@ -180,7 +179,6 @@ func toProjectResponse(p domain.Project, now time.Time) projectResponse {
 		MaxAttemptsPerGoal: p.MaxAttemptsPerGoal,
 		CostMicros:         p.CostMicros,
 		TimeUsedSeconds:    p.TimeUsedSeconds(now),
-		PRURL:              p.PRURL,
 		ArtifactURL:        p.ArtifactURL,
 		LastError:          p.LastError,
 		CreatedAt:          p.CreatedAt,

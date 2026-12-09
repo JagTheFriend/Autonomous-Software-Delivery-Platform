@@ -21,9 +21,8 @@ are implemented and covered by tests. Known gaps are listed at the end.
    `BlockedGoal` or `GoalApproval` depending on autonomy.
 4. **Stage 4 — Integrate.** Goal worktrees merge sequentially. Conflicts go
    to the resolver and, if unresolved, to a `MergeConflict` human task.
-5. **Stage 5 — Deliver.** The repository is pushed (or packaged), an optional
-   GitHub PR is opened, and an artifact archive is uploaded. `FinalReview`
-   gates completion.
+5. **Stage 5 — Deliver.** The integration branch is packaged and an artifact
+   archive is stored locally or uploaded to S3. `FinalReview` gates completion.
 
 Autonomy: `full` skips human gates, `gated` requires plan, test and final
 approval, `step` also requires approval before each goal.
@@ -56,7 +55,7 @@ client ──HTTP──> Echo API ──transaction──> PostgreSQL (projects,
                                               ├─ agents ──> LLM (JSON only)
                                               ├─ git CLI (branches, merges)
                                               ├─ Docker sandbox (tests)
-                                              └─ delivery (GitHub / S3 / zip)
+                                              └─ delivery (S3 / zip)
 ```
 
 Postgres is the source of truth. A stage transition, its event row and the next
@@ -117,10 +116,6 @@ Use a real model and real delivery by exporting variables before `make up`:
 ```bash
 export ASDP_LLM=anthropic
 export ASDP_ANTHROPIC_API_KEY=sk-ant-...
-# optional: push a real repo / open a PR
-export ASDP_GITHUB_TOKEN=ghp_...
-export ASDP_GITHUB_OWNER=your-user-or-org
-export ASDP_GITHUB_TEMPLATE_REPO=owner/template
 # optional: upload artifacts to S3
 export ASDP_S3_ENDPOINT=https://s3.amazonaws.com
 export ASDP_S3_BUCKET=your-bucket
@@ -201,7 +196,7 @@ npx --yes @redocly/cli@latest preview-docs openapi.yaml
 |---|---|---|
 | POST | `/api/v1/projects` | create (requires `Idempotency-Key`) |
 | GET | `/api/v1/projects` | list with `limit` + opaque `cursor` |
-| GET | `/api/v1/projects/{id}` | status, stage, budget usage, PR URL |
+| GET | `/api/v1/projects/{id}` | status, stage, budget usage, artifact URL |
 | POST | `/api/v1/projects/{id}/pause` | pause |
 | POST | `/api/v1/projects/{id}/resume` | resume |
 | POST | `/api/v1/projects/{id}/cancel` | cancel |
@@ -256,16 +251,13 @@ returns `409 idempotency_conflict`. List endpoints use `limit` plus an opaque
 | `ASDP_SANDBOX_CPUS` | `1` | sandbox CPU cap |
 | `ASDP_SANDBOX_PIDS` | `256` | PID cap |
 | `ASDP_SANDBOX_UID` / `GID` | `10002` | sandbox user |
-| `ASDP_GITHUB_TOKEN` | — | enables real repo/PR delivery |
-| `ASDP_GITHUB_OWNER` | — | user or org |
-| `ASDP_GITHUB_TEMPLATE_REPO` | — | optional template |
 | `ASDP_S3_ENDPOINT` etc. | — | enables artifact upload |
 | `ASDP_OTEL_ENDPOINT` | — | OTLP HTTP endpoint (host:port) |
 | `ASDP_OTEL_INSECURE` | `true` | plaintext OTLP |
 | `ASDP_OTEL_SAMPLE_RATIO` | `1` | trace sampling |
 | `ASDP_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-Delivery is disabled when GitHub/S3 settings are absent: the artifact is
+Delivery is disabled when S3 settings are absent: the artifact is
 written to `ASDP_DATA_DIR/artifacts` instead.
 
 ## Observability
@@ -313,8 +305,8 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 ## Known gaps
 
 - Single-tenant auth (one env token = one owner).
-- GitHub and S3 integrations are only exercised against fakes/httptest; no
-  live smoke test is part of `make test`.
+- S3 integration is only exercised against an httptest fake; no live bucket
+  smoke test is part of `make test`.
 - The Compose stack and real sibling sandbox containers are verified manually
   (full, gated and step projects, pause/resume/cancel, SSE and artifacts).
   `make test` still uses fakes and a command shim, so it does not require a
@@ -323,5 +315,4 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
   containers. It has no network, so a project must use the standard library or
   vendor its dependencies; the module cache is not pre-populated.
 - The `bots` table is an unused schema placeholder.
-- River horizontal scaling, GitHub webhooks and branch protection are future
-  work.
+- River horizontal scaling and webhooks are future work.

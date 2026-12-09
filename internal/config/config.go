@@ -32,12 +32,6 @@ type SandboxConfig struct {
 	GID      int
 }
 
-type GitHubConfig struct {
-	Token        string
-	Owner        string
-	TemplateRepo string
-}
-
 type S3Config struct {
 	Endpoint   string
 	Bucket     string
@@ -77,7 +71,6 @@ type Config struct {
 
 	LLM     LLMConfig
 	Sandbox SandboxConfig
-	GitHub  GitHubConfig
 	S3      S3Config
 	OTEL    OTELConfig
 
@@ -102,10 +95,6 @@ func Load() (Config, error) {
 	cfg.LLM.Model = getenv("ASDP_ANTHROPIC_MODEL", "claude-sonnet-4-5")
 
 	cfg.Sandbox.Image = getenv("ASDP_SANDBOX_IMAGE", "asdp-sandbox-go:latest")
-
-	cfg.GitHub.Token = os.Getenv("ASDP_GITHUB_TOKEN")
-	cfg.GitHub.Owner = os.Getenv("ASDP_GITHUB_OWNER")
-	cfg.GitHub.TemplateRepo = os.Getenv("ASDP_GITHUB_TEMPLATE_REPO")
 
 	cfg.S3.Endpoint = os.Getenv("ASDP_S3_ENDPOINT")
 	cfg.S3.Bucket = os.Getenv("ASDP_S3_BUCKET")

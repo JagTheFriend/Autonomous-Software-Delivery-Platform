@@ -24,14 +24,14 @@ delivery — is owned by the engine.
 - Postgres as source of truth and job queue.
 - Five-stage pipeline with three autonomy levels.
 - Hardened Docker sandbox for running untrusted tests.
-- GitHub PR + S3-compatible artifact delivery, with local fallbacks.
+- S3-compatible artifact delivery, with a local zip fallback.
 - OpenAPI 3.0 contract, Swagger UI, OTel traces, Prometheus metrics, Grafana.
 
 **Deliberately out of scope**
 
 - Multi-tenant users, roles, OAuth and per-user tokens.
 - Non-Go sandbox images and language detection.
-- GitHub webhooks, PR comment sync, branch protection.
+- Code-host webhooks and pull-request comment sync.
 - Live log streaming from inside the sandbox.
 - Horizontal worker scaling (River supports it; untested here).
 - Production secret-manager integration (env vars only).
@@ -50,7 +50,7 @@ client ──HTTP──> Echo API ──one transaction──> PostgreSQL
                                           ├─ agents ──> LLM (JSON only)
                                           ├─ git CLI (branches, merges)
                                           ├─ Docker sandbox (tests)
-                                          └─ delivery (GitHub / S3 / zip)
+                                          └─ delivery (S3 / zip)
 ```
 
 **Invariants**
@@ -78,12 +78,11 @@ client ──HTTP──> Echo API ──one transaction──> PostgreSQL
 | Migrations | goose v3.30.2 | embedded SQL, applied on startup or `make migrate` |
 | Queue | River v0.51.2 | Postgres-backed, transactional insert, unique active jobs |
 | LLM | hand-rolled Anthropic HTTP client + deterministic fake | `internal/llm`; no vendor SDK |
-| Git | `git` CLI behind `git.Client` | worktrees, branches, merges, per-command auth |
+| Git | `git` CLI behind `git.Client` | worktrees, branches, merges |
 | Sandbox | `docker` CLI behind `sandbox.Runner` | avoids the Docker SDK |
-| Code host | `codehost.Client` | GitHub implementation + fake |
 | Delivery | `delivery.Store` | zip + S3-compatible upload + fake |
 | Logging | `log/slog` JSON | request IDs |
-| Tests | stdlib + testify v1.12.1 | fakes for LLM, git, Docker, codehost, delivery |
+| Tests | stdlib + testify v1.12.1 | fakes for LLM, git, Docker, delivery |
 | Lint | golangci-lint v2 | config in `.golangci.yml` |
 | Telemetry | OTel v1.48 + Prometheus client | OTLP HTTP exporter |
 
@@ -110,7 +109,6 @@ control over retries, timeouts and usage parsing.
 │   ├── llm/                      # Anthropic client + deterministic fake
 │   ├── git/                      # git CLI wrapper + fake
 │   ├── sandbox/                  # hardened Docker runner + fake
-│   ├── codehost/                 # GitHub client + fake
 │   ├── delivery/                 # S3 client + fake
 │   ├── events/                   # transactional event writer
 │   ├── queue/                    # River stage jobs
@@ -198,7 +196,7 @@ subtracted from the wall-clock budget via `paused_seconds`.
 | 1. Plan | Planner returns dependency-ordered goals. Go rejects cycles, unknown deps, empty criteria and too many goals. Planner retries `ASDP_PLAN_RETRIES` times, then the project fails. |
 | 2. Tests | Tester writes `_test.go` files from goal prompt + criteria only. Sandbox runs them; they must **fail** on the baseline. Regenerate up to `ASDP_TEST_REGENERATIONS`; then `BlockedGoal`. |
 | 3. Implement | Goals run in dependency order. Worker writes files, tests run in the sandbox, failures retry within budget. Sensitive paths block the goal. |
-| 4. Integrate | Goal branches merge into `asdp/integration` in order; full suite after each merge. Resolver handles conflicts and post-merge failures; still failing → `MergeConflict`. Push/PR when GitHub is configured. |
+| 4. Integrate | Goal branches merge into `asdp/integration` in order; full suite after each merge. Resolver handles conflicts and post-merge failures; still failing → `MergeConflict`. |
 | 5. Deliver | Zip the repo (`.git` excluded, 64 MiB/file cap), optional S3 upload, store URL, `Completed`. |
 
 **Autonomy**
@@ -298,7 +296,7 @@ root. `swagger.yaml` is a symlink. The binary embeds the root file via
 - Unit: status transitions, plan validation, gate policy, budgets, retry logic,
   safe paths, sensitive paths, auth, idempotency, error shape, SSE formatting,
   sandbox flags, S3 signing.
-- Fakes: LLM, git, sandbox, codehost, delivery.
+- Fakes: LLM, git, sandbox, delivery.
 - Integration: real Postgres via `TEST_DATABASE_URL`; tests skip with a clear
   message when unset.
 - End-to-end (fake LLM): create → plan → tests → implement → integrate →
@@ -326,7 +324,7 @@ golangci-lint run
 | M2 — Stage 1 | LLM client + fake, planner, plan checker, repo/worktrees, `PlanApproval`, River wiring |
 | M3 — Stage 2 | tester, baseline-failure validation, `TestReview`, test records |
 | M4 — Stage 3 | hardened sandbox, dependency-ordered workers, retry/budget escalation, `BlockedGoal`, goal retry, sensitive-path review |
-| M5 — Stage 4 | ordered merge, resolver, post-merge tests, PR push/open, `FinalReview` |
+| M5 — Stage 4 | ordered merge, resolver, post-merge tests, `FinalReview` |
 | M6 — Stage 5 + ops | zip + S3 upload, SSE, pause/resume/cancel, observability, docs, OpenAPI, end-to-end tests |
 
 ---
@@ -335,23 +333,19 @@ golangci-lint run
 
 1. **Single tenant:** one `ASDP_API_TOKEN` maps to one `ASDP_OWNER_ID`. No user
    or token tables.
-2. **Git host:** GitHub behind `codehost.Client`; local repo + fake host for
-   offline use.
-3. **Sandbox language:** Go only for the MVP; image is configurable.
-4. **PR:** real GitHub PR when configured, otherwise the fake records the
-   branch/base/title and returns a local URL.
-5. **Cost:** integer micro-USD from usage × env-configured prices.
-6. **Time budget:** wall-clock from `started_at` minus paused time.
-7. **Autonomy:** `full`, `gated`, `step` as described above.
-8. **Gate expiry:** configured per task kind.
-9. **Idempotency:** required on `POST /projects`.
-10. **Docker:** real daemon required for sandbox runs; tests use the fake.
+2. **Sandbox language:** Go only for the MVP; image is configurable.
+3. **Cost:** integer micro-USD from usage × env-configured prices.
+4. **Time budget:** wall-clock from `started_at` minus paused time.
+5. **Autonomy:** `full`, `gated`, `step` as described above.
+6. **Gate expiry:** configured per task kind.
+7. **Idempotency:** required on `POST /projects`.
+8. **Docker:** real daemon required for sandbox runs; tests use the fake.
 
 ---
 
 ## 14. Known gaps
 
-- GitHub and S3 are tested against fakes/`httptest`, not a live account.
+- S3 is tested against an `httptest` fake, not a live bucket.
 - The Compose stack and sibling sandbox containers are verified manually;
   `make test` still uses fakes so it does not need a Docker daemon.
 - Single-tenant auth only.

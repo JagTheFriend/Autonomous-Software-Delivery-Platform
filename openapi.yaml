@@ -467,7 +467,6 @@ components:
         max_attempts_per_goal: { type: integer }
         cost_micros: { type: integer, format: int64 }
         time_used_seconds: { type: integer, format: int64 }
-        pr_url: { type: string, nullable: true }
         artifact_url: { type: string, nullable: true }
         last_error: { type: string, nullable: true }
         created_at: { type: string, format: date-time }

@@ -27,7 +27,6 @@ func ProjectFromRow(p sqlc.Project) domain.Project {
 		CompletedAt:        p.CompletedAt,
 		PausedAt:           p.PausedAt,
 		PausedSeconds:      p.PausedSeconds,
-		PRURL:              p.PrUrl,
 		ArtifactURL:        p.ArtifactUrl,
 		LastError:          p.LastError,
 		CreatedAt:          p.CreatedAt,

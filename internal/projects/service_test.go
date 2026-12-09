@@ -88,9 +88,10 @@ func TestValidateRepoURL(t *testing.T) {
 
 func TestRepoProvider(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "github", repoProvider("https://github.com/example/repo.git"))
-	assert.Equal(t, "github", repoProvider("git@github.com:example/repo.git"))
-	assert.Equal(t, "local", repoProvider("https://gitlab.com/example/repo.git"))
+	assert.Equal(t, "git", repoProvider("https://github.com/example/repo.git"))
+	assert.Equal(t, "git", repoProvider("git@github.com:example/repo.git"))
+	assert.Equal(t, "git", repoProvider("https://gitlab.com/example/repo.git"))
+	assert.Equal(t, "local", repoProvider(""))
 }
 
 func TestCursorRoundTrip(t *testing.T) {

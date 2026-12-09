@@ -14,7 +14,6 @@ import (
 
 	"jagthefriend/ocds/internal/agents"
 	"jagthefriend/ocds/internal/api"
-	"jagthefriend/ocds/internal/codehost"
 	"jagthefriend/ocds/internal/config"
 	"jagthefriend/ocds/internal/delivery"
 	"jagthefriend/ocds/internal/events"
@@ -97,14 +96,6 @@ func run() error {
 		return err
 	}
 
-	var host codehost.Client
-	if cfg.GitHub.Token != "" {
-		host = codehost.NewGitHub(codehost.GitHubConfig{
-			Token:        cfg.GitHub.Token,
-			Owner:        cfg.GitHub.Owner,
-			TemplateRepo: cfg.GitHub.TemplateRepo,
-		})
-	}
 	var artifactStore delivery.Store
 	if cfg.S3.Enabled() {
 		artifactStore = delivery.NewS3(delivery.S3Config{
@@ -136,7 +127,6 @@ func run() error {
 			GID:            cfg.Sandbox.GID,
 			DefaultTimeout: cfg.Sandbox.Timeout,
 		}),
-		Codehost: host,
 		Delivery: artifactStore,
 		Logger:   logger,
 		Config: orchestrator.Config{
@@ -149,8 +139,6 @@ func run() error {
 			HumanTaskTTL:   cfg.HumanTaskTTL,
 			AgentTimeout:   cfg.AgentTimeout,
 			SandboxTimeout: cfg.Sandbox.Timeout,
-			GitHubToken:    cfg.GitHub.Token,
-			GitHubOwner:    cfg.GitHub.Owner,
 		},
 		Metrics: obs.Metrics,
 	})

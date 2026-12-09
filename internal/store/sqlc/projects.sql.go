@@ -89,7 +89,7 @@ INSERT INTO projects (
     $9, $10, now()
 )
 ON CONFLICT (owner_id, idempotency_key) DO NOTHING
-RETURNING id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error
+RETURNING id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error
 `
 
 type CreateProjectParams struct {
@@ -137,7 +137,6 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.PausedFromStatus,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArtifactUrl,
@@ -168,7 +167,7 @@ func (q *Queries) FailProject(ctx context.Context, arg FailProjectParams) (int64
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2
 `
 
 type GetProjectParams struct {
@@ -197,7 +196,6 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 		&i.PausedFromStatus,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArtifactUrl,
@@ -209,7 +207,7 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project
 }
 
 const getProjectByID = `-- name: GetProjectByID :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -233,7 +231,6 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.PausedFromStatus,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArtifactUrl,
@@ -245,7 +242,7 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 }
 
 const getProjectByIdempotencyKey = `-- name: GetProjectByIdempotencyKey :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE owner_id = $1 AND idempotency_key = $2
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE owner_id = $1 AND idempotency_key = $2
 `
 
 type GetProjectByIdempotencyKeyParams struct {
@@ -274,7 +271,6 @@ func (q *Queries) GetProjectByIdempotencyKey(ctx context.Context, arg GetProject
 		&i.PausedFromStatus,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArtifactUrl,
@@ -286,7 +282,7 @@ func (q *Queries) GetProjectByIdempotencyKey(ctx context.Context, arg GetProject
 }
 
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2 FOR UPDATE
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
 type GetProjectForUpdateParams struct {
@@ -315,7 +311,6 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, arg GetProjectForUpda
 		&i.PausedFromStatus,
 		&i.StartedAt,
 		&i.CompletedAt,
-		&i.PrUrl,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ArtifactUrl,
@@ -327,7 +322,7 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, arg GetProjectForUpda
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
 WHERE owner_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2
@@ -365,7 +360,6 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.PausedFromStatus,
 			&i.StartedAt,
 			&i.CompletedAt,
-			&i.PrUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArtifactUrl,
@@ -384,7 +378,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 }
 
 const listProjectsAfter = `-- name: ListProjectsAfter :many
-SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, pr_url, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
+SELECT id, owner_id, name, description, prompt, autonomy_level, status, stage, max_time_seconds, max_cost_micros, max_attempts_per_goal, cost_micros, idempotency_key, request_hash, paused_from_status, started_at, completed_at, created_at, updated_at, artifact_url, paused_at, paused_seconds, last_error FROM projects
 WHERE owner_id = $1
   AND (created_at, id) < ($2::timestamptz, $3::uuid)
 ORDER BY created_at DESC, id DESC
@@ -430,7 +424,6 @@ func (q *Queries) ListProjectsAfter(ctx context.Context, arg ListProjectsAfterPa
 			&i.PausedFromStatus,
 			&i.StartedAt,
 			&i.CompletedAt,
-			&i.PrUrl,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArtifactUrl,
@@ -516,20 +509,6 @@ type SetProjectArtifactParams struct {
 
 func (q *Queries) SetProjectArtifact(ctx context.Context, arg SetProjectArtifactParams) error {
 	_, err := q.db.Exec(ctx, setProjectArtifact, arg.ID, arg.ArtifactUrl)
-	return err
-}
-
-const setProjectPRURL = `-- name: SetProjectPRURL :exec
-UPDATE projects SET pr_url = $2, updated_at = now() WHERE id = $1
-`
-
-type SetProjectPRURLParams struct {
-	ID    uuid.UUID `json:"id"`
-	PrUrl *string   `json:"pr_url"`
-}
-
-func (q *Queries) SetProjectPRURL(ctx context.Context, arg SetProjectPRURLParams) error {
-	_, err := q.db.Exec(ctx, setProjectPRURL, arg.ID, arg.PrUrl)
 	return err
 }
 

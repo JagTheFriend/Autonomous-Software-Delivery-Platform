@@ -47,7 +47,6 @@ func TestAddWorktreeIsIdempotent(t *testing.T) {
 	worktree := filepath.Join(root, "wt")
 	require.NoError(t, client.AddWorktree(ctx, repo, worktree, "branch"))
 	require.NoError(t, client.AddWorktree(ctx, repo, worktree, "branch"))
-	assert.False(t, client.HasRemote(ctx, repo))
 }
 
 func TestResetHardDiscardsChanges(t *testing.T) {
