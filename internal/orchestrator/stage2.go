@@ -155,7 +155,7 @@ func (e *Engine) baselineTests(ctx context.Context, p domain.Project, g domain.G
 		if err := writeFiles(g.WorktreePath, changes); err != nil {
 			return nil, fmt.Errorf("write tests: %w", err)
 		}
-		res, err := e.runSandbox(ctx, g.WorktreePath, []string{"sh", "-lc", "go test ./..."})
+		res, err := e.runSandbox(ctx, g.WorktreePath, goTestCommand())
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +165,7 @@ func (e *Engine) baselineTests(ctx context.Context, p domain.Project, g domain.G
 		if !res.TimedOut && res.ExitCode == 1 {
 			return specs, nil
 		}
-		lastErr = fmt.Errorf("baseline tests exited %d", res.ExitCode)
+		lastErr = fmt.Errorf("baseline tests exited %d: %s", res.ExitCode, truncate(res.Output, 2<<10))
 		if err := e.git.Clean(ctx, g.WorktreePath); err != nil {
 			return nil, err
 		}

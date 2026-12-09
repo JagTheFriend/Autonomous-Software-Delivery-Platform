@@ -126,7 +126,8 @@ func (e *Engine) runStage3(ctx context.Context, p domain.Project) error {
 		if err := q.SetProjectStage(ctx, sqlc.SetProjectStageParams{ID: p.ID, Stage: 4}); err != nil {
 			return fmt.Errorf("set project stage: %w", err)
 		}
-		if err := e.writeEventTx(ctx, q, p.ID, nil, domain.EventGoalPassed, map[string]any{
+		if err := e.writeEventTx(ctx, q, p.ID, nil, domain.EventStageCompleted, map[string]any{
+			"stage": 3,
 			"goals": len(rows),
 		}); err != nil {
 			return err
@@ -221,7 +222,7 @@ func (e *Engine) implementGoal(ctx context.Context, p domain.Project, g domain.G
 			g.Status = domain.GoalTesting
 		}
 
-		res, err := e.runSandbox(ctx, g.WorktreePath, []string{"sh", "-lc", "go test ./..."})
+		res, err := e.runSandbox(ctx, g.WorktreePath, goTestCommand())
 		if err != nil {
 			return g, e.failProject(ctx, p.ID, "sandbox failed: "+err.Error())
 		}

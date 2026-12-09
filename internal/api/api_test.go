@@ -242,6 +242,11 @@ func TestUnknownRouteAndMethodUseErrorShape(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 	body = decodeError(t, resp)
 	assert.Equal(t, "method_not_allowed", body.Error.Code)
+
+	resp = doJSON(t, srv, http.MethodDelete, "/api/v1/projects", nil, nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
+	body = decodeError(t, resp)
+	assert.Equal(t, "method_not_allowed", body.Error.Code)
 }
 
 func TestCreateProject(t *testing.T) {

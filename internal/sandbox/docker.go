@@ -87,7 +87,7 @@ func (d *Docker) args(name string, spec Spec) []string {
 		"--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges",
 		"--read-only",
-		"--tmpfs", "/tmp:rw,nosuid,size=1g",
+		"--tmpfs", "/tmp:rw,nosuid,exec,size=1g",
 		"--ulimit", "nofile=1024:1024",
 		"--user", strconv.Itoa(d.cfg.UID) + ":" + strconv.Itoa(d.cfg.GID),
 		"-v", spec.HostWorktree + ":/workspace:rw",

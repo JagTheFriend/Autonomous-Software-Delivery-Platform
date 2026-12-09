@@ -109,6 +109,7 @@ const (
 	EventProjectPaused     = "project.paused"
 	EventProjectResumed    = "project.resumed"
 	EventProjectCancelled  = "project.cancelled"
+	EventStageCompleted    = "stage.completed"
 	EventGoalStarted       = "goal.started"
 	EventGoalTestsWritten  = "goal.tests_written"
 	EventGoalPassed        = "goal.passed"

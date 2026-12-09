@@ -36,6 +36,7 @@ func TestDockerArgsAreHardened(t *testing.T) {
 		"--security-opt no-new-privileges",
 		"--read-only",
 		"--user 10002:10002",
+		"--tmpfs /tmp:rw,nosuid,exec,size=1g",
 		"-v /host/worktree:/workspace:rw",
 		"-w /workspace",
 		"-e FOO=bar",

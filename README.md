@@ -134,7 +134,8 @@ make up
 - OpenAPI spec: <http://localhost:8080/openapi.yaml>
 - Metrics: <http://localhost:8080/metrics>
 - Prometheus: <http://localhost:9090>
-- Grafana: <http://localhost:3000> (`admin` / `admin` by default)
+- Grafana: <http://localhost:3000> (`admin` / `admin` by default). Set
+  `GRAFANA_PORT` before `make up` if 3000 is already in use.
 
 Create a demo project:
 
@@ -314,10 +315,10 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 - Single-tenant auth (one env token = one owner).
 - GitHub and S3 integrations are only exercised against fakes/httptest; no
   live smoke test is part of `make test`.
-- The Compose stack and real sibling sandbox containers were not exercised end
-  to end in the development environment; the Docker daemon was inaccessible
-  there. The sandbox arguments and the API/pipeline were tested with fakes and
-  a command shim.
+- The Compose stack and real sibling sandbox containers are verified manually
+  (full, gated and step projects, pause/resume/cancel, SSE and artifacts).
+  `make test` still uses fakes and a command shim, so it does not require a
+  Docker daemon.
 - The sandbox requires a Docker daemon with permission to create sibling
   containers. It has no network, so a project must use the standard library or
   vendor its dependencies; the module cache is not pre-populated.

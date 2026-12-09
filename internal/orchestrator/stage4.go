@@ -76,7 +76,7 @@ func (e *Engine) runStage4(ctx context.Context, p domain.Project) error {
 			}
 		}
 
-		res, err := e.runSandbox(ctx, repoDir, []string{"sh", "-lc", "go test ./..."})
+		res, err := e.runSandbox(ctx, repoDir, goTestCommand())
 		if err != nil {
 			return e.failProject(ctx, p.ID, "sandbox failed: "+err.Error())
 		}
@@ -84,7 +84,7 @@ func (e *Engine) runStage4(ctx context.Context, p domain.Project) error {
 			if resolveErr := e.resolveTestFailure(ctx, p, g, repoDir, res.Output); resolveErr != nil {
 				return resolveErr
 			}
-			res, err = e.runSandbox(ctx, repoDir, []string{"sh", "-lc", "go test ./..."})
+			res, err = e.runSandbox(ctx, repoDir, goTestCommand())
 			if err != nil {
 				return e.failProject(ctx, p.ID, "sandbox failed: "+err.Error())
 			}

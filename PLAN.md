@@ -352,8 +352,8 @@ golangci-lint run
 ## 14. Known gaps
 
 - GitHub and S3 are tested against fakes/`httptest`, not a live account.
-- The Compose stack and sibling sandbox containers were not exercised end to
-  end in the development environment (Docker socket was inaccessible).
+- The Compose stack and sibling sandbox containers are verified manually;
+  `make test` still uses fakes so it does not need a Docker daemon.
 - Single-tenant auth only.
 - The sandbox has no network, so projects must use the standard library or
   vendor dependencies; the module cache is not pre-populated.

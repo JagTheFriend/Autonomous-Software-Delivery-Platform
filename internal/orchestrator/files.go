@@ -11,6 +11,13 @@ import (
 	"jagthefriend/ocds/internal/domain"
 )
 
+// testCommand runs the suite inside the sandbox. It must not use a login shell:
+// a login shell reloads PATH from /etc/profile, which drops /usr/local/go/bin
+// from the Go image and makes `go` exit 127.
+func goTestCommand() []string {
+	return []string{"sh", "-c", "go test ./..."}
+}
+
 func writeFiles(root string, files []agents.FileChange) error {
 	for _, f := range files {
 		if err := domain.SafeRelPath(f.Path); err != nil {

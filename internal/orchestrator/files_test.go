@@ -27,3 +27,8 @@ func TestSensitiveChanges(t *testing.T) {
 		{Path: "README.md"},
 	}))
 }
+
+func TestGoTestCommandUsesNonLoginShell(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []string{"sh", "-c", "go test ./..."}, goTestCommand())
+}

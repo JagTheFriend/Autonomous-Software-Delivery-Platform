@@ -81,6 +81,9 @@ func New(cfg config.Config, projectService ProjectService, goalService GoalServi
 		Logger:           logger,
 		HTTPErrorHandler: HTTPErrorHandler(logger),
 		Validator:        NewValidator(),
+		// Without this, Group.Use registers a /* 404 route that shadows the
+		// router's method-not-allowed handling, so wrong methods return 404.
+		NoGroupAutoRegister404Routes: true,
 	})
 	e.Use(middleware.RequestID())
 	e.Use(middleware.Recover())
