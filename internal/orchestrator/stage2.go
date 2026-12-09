@@ -117,14 +117,18 @@ func (e *Engine) runStage2(ctx context.Context, p domain.Project) error {
 			return fmt.Errorf("set project stage: %w", err)
 		}
 		if e.requireGate(p.Autonomy) {
-			if _, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
+			rows, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
 				ID:         p.ID,
 				FromStatus: string(domain.ProjectOngoing),
 				ToStatus:   string(domain.ProjectAwaitingHuman),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("pause for test review: %w", err)
 			}
-			_, err := e.createTask(ctx, q, p, domain.TaskTestReview, nil, map[string]any{
+			if rows == 0 {
+				return nil
+			}
+			_, err = e.createTask(ctx, q, p, domain.TaskTestReview, nil, map[string]any{
 				"project": p.Name,
 			}, []string{"approve", "request_changes", "reject"}, "pause")
 			return err

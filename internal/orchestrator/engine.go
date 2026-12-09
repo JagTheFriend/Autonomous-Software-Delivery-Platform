@@ -457,14 +457,16 @@ func (e *Engine) goalBlocked(ctx context.Context, p domain.Project, g domain.Goa
 		if err := q.SetGoalLastError(ctx, sqlc.SetGoalLastErrorParams{ID: g.ID, LastError: &reasonCopy}); err != nil {
 			return fmt.Errorf("store goal error: %w", err)
 		}
-		if p.Status != domain.ProjectAwaitingHuman {
-			if _, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
-				ID:         p.ID,
-				FromStatus: string(p.Status),
-				ToStatus:   string(domain.ProjectAwaitingHuman),
-			}); err != nil {
-				return fmt.Errorf("pause project for blocked goal: %w", err)
-			}
+		rows, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
+			ID:         p.ID,
+			FromStatus: string(p.Status),
+			ToStatus:   string(domain.ProjectAwaitingHuman),
+		})
+		if err != nil {
+			return fmt.Errorf("pause project for blocked goal: %w", err)
+		}
+		if rows == 0 {
+			return nil
 		}
 		if _, err := e.createTask(ctx, q, p, domain.TaskBlockedGoal, &g.ID, map[string]any{
 			"reason":     reason,

@@ -118,12 +118,16 @@ func (e *Engine) runStage4(ctx context.Context, p domain.Project) error {
 			if err := q.SetProjectStage(ctx, sqlc.SetProjectStageParams{ID: p.ID, Stage: 5}); err != nil {
 				return fmt.Errorf("set project stage: %w", err)
 			}
-			if _, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
+			rows, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
 				ID:         p.ID,
 				FromStatus: string(domain.ProjectIntegrating),
 				ToStatus:   string(domain.ProjectAwaitingHuman),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("pause for final review: %w", err)
+			}
+			if rows == 0 {
+				return nil
 			}
 			if _, err := e.createTask(ctx, q, p, domain.TaskFinalReview, nil, map[string]any{
 				"project": p.Name,

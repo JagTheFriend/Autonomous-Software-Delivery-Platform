@@ -197,6 +197,43 @@ func TestGatedPipelineWaitsForEveryGate(t *testing.T) {
 	assert.Equal(t, domain.ProjectCompleted, got.Status)
 }
 
+func TestCancelDuringStageTwoLeavesNoGateTask(t *testing.T) {
+	var cancel func()
+	sb := &sandbox.Fake{Handler: func(sandbox.Spec) sandbox.Result {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		return sandbox.Result{ExitCode: 1, Output: "baseline fails"}
+	}}
+	env, svc, tasks := setupEnvWith(t, sb)
+	owner := "it-" + uuid.NewString()
+	t.Cleanup(func() {
+		_, _ = env.st.Pool.Exec(context.Background(), "DELETE FROM projects WHERE owner_id = $1", owner)
+	})
+	p := createProject(t, svc, env.ctx, owner, "cancel-"+uuid.NewString()[:8], domain.AutonomyGated)
+
+	require.NoError(t, env.engine.RunStage(env.ctx, 1, p.ID))
+	planTask := env.openTask(t, p.ID, domain.TaskPlanApproval)
+	_, err := tasks.Resolve(env.ctx, owner, planTask.ID, "approve", "lgtm")
+	require.NoError(t, err)
+
+	// Simulate a cancel that lands while stage 2 is already running.
+	cancel = func() {
+		_, err := svc.Cancel(env.ctx, owner, p.ID)
+		require.NoError(t, err)
+	}
+	require.NoError(t, env.engine.RunStage(env.ctx, 2, p.ID))
+
+	got := env.project(t, p.ID)
+	assert.Equal(t, domain.ProjectCancelled, got.Status)
+	_, err = env.st.Queries.GetOpenHumanTask(env.ctx, sqlc.GetOpenHumanTaskParams{
+		ProjectID: p.ID,
+		Kind:      string(domain.TaskTestReview),
+	})
+	assert.ErrorIs(t, err, pgx.ErrNoRows)
+}
+
 func TestBlockedGoalCanBeRetried(t *testing.T) {
 	failing := &sandbox.Fake{Handler: func(sandbox.Spec) sandbox.Result {
 		return sandbox.Result{ExitCode: 1, Output: "always failing"}

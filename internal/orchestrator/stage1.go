@@ -97,14 +97,18 @@ func (e *Engine) runStage1(ctx context.Context, p domain.Project) error {
 			return err
 		}
 		if e.requireGate(p.Autonomy) {
-			if _, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
+			rows, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
 				ID:         p.ID,
 				FromStatus: string(domain.ProjectPlanning),
 				ToStatus:   string(domain.ProjectAwaitingHuman),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("pause for plan approval: %w", err)
 			}
-			_, err := e.createTask(ctx, q, p, domain.TaskPlanApproval, nil, map[string]any{
+			if rows == 0 {
+				return nil
+			}
+			_, err = e.createTask(ctx, q, p, domain.TaskPlanApproval, nil, map[string]any{
 				"project": p.Name,
 				"goals":   len(specs),
 			}, []string{"approve", "reject"}, "cancel")
@@ -135,14 +139,18 @@ func (e *Engine) finishPlanning(ctx context.Context, p domain.Project) error {
 			return fmt.Errorf("set project stage: %w", err)
 		}
 		if e.requireGate(p.Autonomy) {
-			if _, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
+			rows, err := q.TransitionProjectStatus(ctx, sqlc.TransitionProjectStatusParams{
 				ID:         p.ID,
 				FromStatus: string(p.Status),
 				ToStatus:   string(domain.ProjectAwaitingHuman),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("pause for plan approval: %w", err)
 			}
-			_, err := e.createTask(ctx, q, p, domain.TaskPlanApproval, nil, map[string]any{
+			if rows == 0 {
+				return nil
+			}
+			_, err = e.createTask(ctx, q, p, domain.TaskPlanApproval, nil, map[string]any{
 				"project": p.Name,
 			}, []string{"approve", "reject"}, "cancel")
 			return err
