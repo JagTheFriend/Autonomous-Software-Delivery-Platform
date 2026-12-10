@@ -79,6 +79,7 @@ change, retry, budget check and timeout.
 - Go 1.27+
 - Docker + Docker Compose v2 (sandbox runs as sibling containers)
 - PostgreSQL 18 (provided by compose)
+- Optional S3-compatible store for artifacts (compose runs MinIO)
 - `golangci-lint` v2.15+ for `make lint`
 
 ## Quick start (Docker Compose)
@@ -91,7 +92,7 @@ containers, so rootless or restricted Docker setups need extra configuration.
 # 1. Pick any token with at least 16 characters.
 export ASDP_API_TOKEN="$(openssl rand -hex 24)"
 
-# 2. Build the sandbox image and start Postgres, the app, and telemetry.
+# 2. Build the sandbox image and start Postgres, MinIO, the app and telemetry.
 make up
 
 # 3. Check it is alive.
@@ -169,7 +170,8 @@ curl -s localhost:8080/api/v1/projects \
 ```
 
 The app applies goose and River migrations on startup. Postgres data lives in
-the `pgdata` volume; worktrees and artifacts live in `./data`.
+the `pgdata` volume, S3 objects in `miniodata`, and worktrees plus local
+artifact copies in `./data`.
 
 The Docker socket is mounted into the app so the sandbox can start sibling
 containers. This is an MVP-only trust decision; do not do this in production.
@@ -189,7 +191,8 @@ go run ./cmd/asdp
 ```
 
 `ASDP_HOST_DATA_DIR` must be an absolute host path when the app itself runs in
-a container. For `go run` on the host it can equal `ASDP_DATA_DIR`.
+a container. For `go run` on the host it can equal `ASDP_DATA_DIR`. S3 is left
+unset in this section, so artifacts stay under `ASDP_DATA_DIR/artifacts`.
 
 ### Docker path caveat
 
@@ -274,21 +277,22 @@ returns `409 idempotency_conflict`. List endpoints use `limit` plus an opaque
 | `ASDP_SANDBOX_CPUS` | `1` | sandbox CPU cap |
 | `ASDP_SANDBOX_PIDS` | `256` | PID cap |
 | `ASDP_SANDBOX_UID` / `GID` | `10002` | sandbox user |
-| `ASDP_S3_ENDPOINT` | `minio:9000` in Compose | S3 API host:port, no scheme |
-| `ASDP_S3_PUBLIC_ENDPOINT` | `localhost:9000` in Compose | host used in presigned URLs |
+| `ASDP_S3_ENDPOINT` | `minio:9000` in Compose | S3 API host:port, no scheme; empty disables upload |
+| `ASDP_S3_PUBLIC_ENDPOINT` | endpoint | host signed into presigned URLs |
 | `ASDP_S3_BUCKET` | `asdp` in Compose | artifact bucket |
 | `ASDP_S3_ACCESS_KEY` | `asdp` in Compose | S3 access key |
 | `ASDP_S3_SECRET_KEY` | `asdp-secret-key` in Compose | S3 secret key |
 | `ASDP_S3_REGION` | `us-east-1` | signing region |
-| `ASDP_S3_USE_SSL` | `false` in Compose | use HTTPS for S3 |
+| `ASDP_S3_USE_SSL` | `true`; Compose sets `false` | use HTTPS for S3 |
 | `ASDP_S3_PRESIGN_TTL` | `168h` | artifact URL lifetime |
 | `ASDP_OTEL_ENDPOINT` | — | OTLP HTTP endpoint (host:port) |
 | `ASDP_OTEL_INSECURE` | `true` | plaintext OTLP |
 | `ASDP_OTEL_SAMPLE_RATIO` | `1` | trace sampling |
 | `ASDP_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-Delivery is disabled when any S3 setting is empty: the artifact is written to
-`ASDP_DATA_DIR/artifacts` instead.
+S3 delivery is disabled when the endpoint, bucket, access key or secret key is
+empty: the artifact is written to `ASDP_DATA_DIR/artifacts` instead. Outside
+Compose, TLS defaults to on; set `ASDP_S3_USE_SSL=false` for plain HTTP.
 
 ## Observability
 
@@ -334,6 +338,8 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 ## Known gaps
 
 - Single-tenant auth (one env token = one owner).
+- Private repository authentication is not implemented; `repo.url` must be
+  reachable without embedded credentials.
 - S3 is tested against an httptest fake and the bundled Compose server; no
   cloud bucket smoke test is part of `make test`.
 - The Compose stack and real sibling sandbox containers are verified manually

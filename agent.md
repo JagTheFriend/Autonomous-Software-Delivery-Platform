@@ -9,18 +9,17 @@ orchestrator — not an LLM — owns state transitions, retries, budgets, gates 
 delivery. LLM agents are limited to four judgment calls: planning, writing
 tests, implementing a goal, and resolving merge conflicts.
 
-The MVP is implemented on branch `stage-1`. Read [PLAN.md](PLAN.md) for the
-design record and [README.md](README.md) for setup and usage. The code is a
-modular monolith rooted at `jagthefriend/ocds` with a single binary in
-`cmd/asdp`.
+The MVP is implemented. Read [PLAN.md](PLAN.md) for the design record and
+[README.md](README.md) for setup and usage. The code is a modular monolith
+rooted at `jagthefriend/ocds` with a single binary in `cmd/asdp`.
 
 ## Doc map
 
 | File | Audience | Update when |
 |---|---|---|
-| `README.md` | operators and API users | setup, env vars, endpoints, demo flow changes |
+| `README.md` | operators and API users | setup, env vars, endpoints, S3, demo flow changes |
 | `PLAN.md` | contributors | architecture, data model, pipeline or scope changes |
-| `agent.md` | coding agents and reviewers | conventions, invariants, commands change |
+| `agent.md` | coding agents and reviewers | conventions, invariants, commands, delivery changes |
 | `openapi.yaml` | API consumers | any route, request, response or error changes |
 | `examples/create-project.json` | demo users | request shape changes |
 
@@ -48,6 +47,19 @@ it. Do not create a second copy under `internal/`.
 | `sandbox` | untrusted code/test image |
 | `deploy` | Prometheus, Grafana and OpenTelemetry collector config |
 | `examples` | demo request bodies |
+
+## Delivery
+
+There is no GitHub integration. `ensureRepo` initializes a bare repository under
+`data/repos/<project>` or clones a generic `repo.url`, and goals run in git
+worktrees. Stage 5 always writes `data/artifacts/<project>.zip`; when S3 is
+configured it also uploads `artifacts/<project>.zip` and stores a presigned URL.
+
+Compose runs a local MinIO-compatible server and creates the bucket on startup.
+`ASDP_S3_ENDPOINT` is the internal `host:port` used for uploads;
+`ASDP_S3_PUBLIC_ENDPOINT` is the host signed into presigned URLs. S3 delivery is
+skipped when the endpoint, bucket, access key or secret key is empty, leaving
+the local zip path in `artifact_url`.
 
 ## Commands
 
@@ -137,7 +149,9 @@ A change is complete when:
 
 `ASDP_LLM=fake` runs the deterministic demo: one goal, a failing
 `feature_test.go`, then a worker that writes `feature.txt`. It requires no API
-key and is the fastest way to exercise the pipeline end to end.
+key and is the fastest way to exercise the pipeline end to end. With
+`make up`, the artifact is also uploaded to the bundled MinIO bucket
+(<http://localhost:9001>).
 
 For a gated run, resolve tasks through `POST /api/v1/human-tasks/{id}/resolve`
 with one of the task's `options` (`approve`, `request_changes`, `reject`,

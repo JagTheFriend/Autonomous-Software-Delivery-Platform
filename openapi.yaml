@@ -467,7 +467,10 @@ components:
         max_attempts_per_goal: { type: integer }
         cost_micros: { type: integer, format: int64 }
         time_used_seconds: { type: integer, format: int64 }
-        artifact_url: { type: string, nullable: true }
+        artifact_url:
+          type: string
+          nullable: true
+          description: Presigned S3 URL, or a local file path when S3 is disabled.
         last_error: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }

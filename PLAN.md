@@ -1,6 +1,6 @@
 # ASDP — Implementation Plan
 
-Status: **MVP implemented** on branch `stage-1` (commits `b798e32` … `f415cd0`).
+Status: **MVP implemented.**
 
 This document began as the pre-implementation plan. It is now the design record
 for what shipped: architecture, data model, pipeline, API and the decisions
@@ -80,7 +80,7 @@ client ──HTTP──> Echo API ──one transaction──> PostgreSQL
 | LLM | hand-rolled Anthropic HTTP client + deterministic fake | `internal/llm`; no vendor SDK |
 | Git | `git` CLI behind `git.Client` | worktrees, branches, merges |
 | Sandbox | `docker` CLI behind `sandbox.Runner` | avoids the Docker SDK |
-| Delivery | `delivery.Store` | zip + S3-compatible upload + fake |
+| Delivery | `delivery.Store` | zip + S3-compatible upload (MinIO in Compose) + fake |
 | Logging | `log/slog` JSON | request IDs |
 | Tests | stdlib + testify v1.12.1 | fakes for LLM, git, Docker, delivery |
 | Lint | golangci-lint v2 | config in `.golangci.yml` |
@@ -142,7 +142,7 @@ statuses are `text` + `CHECK` constraints.
 
 | Table | Purpose |
 |---|---|
-| `projects` | request, autonomy, status, stage, budgets, cost, PR/artifact URLs |
+| `projects` | request, autonomy, status, stage, budgets, cost, artifact URL |
 | `goals` | ordered plan, acceptance criteria, dependencies, branch, worktree, attempts |
 | `repositories` | provider, URL, default branch, credential ref (never a token) |
 | `bots` | schema placeholder; the MVP does not issue bot tokens |
@@ -151,9 +151,11 @@ statuses are `text` + `CHECK` constraints.
 | `events` | append-only project log; `bigserial` id drives SSE resume |
 | `human_tasks` | gates and escalations, options, expiry policy, resolution |
 
-Migration `00001_init.sql` creates the schema; `00002_pipeline.sql` adds
+Migrations `00001_init.sql` creates the schema; `00002_pipeline.sql` adds
 `artifact_url`, pause accounting (`paused_at`, `paused_seconds`), `last_error`,
-goal `position`/`extra_attempts`/`guidance`, and the `GoalApproval` task kind.
+goal `position`/`extra_attempts`/`guidance`, and the `GoalApproval` task kind;
+`00003_generic_repo_provider.sql` generalizes the repository provider to
+`git`/`local`; `00004_drop_pr_url.sql` removes the unused pull-request URL.
 
 Indexes: `projects(owner_id, created_at DESC, id)`, `goals(project_id, status)`,
 `events(project_id, id)`, `human_tasks(status, expires_at)`,
@@ -230,7 +232,7 @@ the next stage. Duplicate or foreign-owner resolutions fail cleanly.
 |---|---|---|
 | POST | `/projects` | `202`; required `Idempotency-Key`; body caps |
 | GET | `/projects` | cursor pagination, owner-scoped |
-| GET | `/projects/{id}` | status, stage, budget usage, PR/artifact URLs |
+| GET | `/projects/{id}` | status, stage, budget usage, artifact URL |
 | POST | `/projects/{id}/pause` | `409` on invalid state |
 | POST | `/projects/{id}/resume` | `409` on invalid state |
 | POST | `/projects/{id}/cancel` | cancels open human tasks |
@@ -351,5 +353,6 @@ golangci-lint run
 - Single-tenant auth only.
 - The sandbox has no network, so projects must use the standard library or
   vendor dependencies; the module cache is not pre-populated.
+- Private repository authentication is not implemented.
 - `bots` is an unused schema placeholder.
-- River horizontal scaling, webhooks and branch protection are future work.
+- River horizontal scaling and code-host webhooks are future work.
