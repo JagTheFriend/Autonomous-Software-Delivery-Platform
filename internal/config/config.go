@@ -33,13 +33,14 @@ type SandboxConfig struct {
 }
 
 type S3Config struct {
-	Endpoint   string
-	Bucket     string
-	AccessKey  string
-	SecretKey  string
-	Region     string
-	UseSSL     bool
-	PresignTTL time.Duration
+	Endpoint       string
+	PublicEndpoint string
+	Bucket         string
+	AccessKey      string
+	SecretKey      string
+	Region         string
+	UseSSL         bool
+	PresignTTL     time.Duration
 }
 
 type OTELConfig struct {
@@ -97,6 +98,7 @@ func Load() (Config, error) {
 	cfg.Sandbox.Image = getenv("ASDP_SANDBOX_IMAGE", "asdp-sandbox-go:latest")
 
 	cfg.S3.Endpoint = os.Getenv("ASDP_S3_ENDPOINT")
+	cfg.S3.PublicEndpoint = os.Getenv("ASDP_S3_PUBLIC_ENDPOINT")
 	cfg.S3.Bucket = os.Getenv("ASDP_S3_BUCKET")
 	cfg.S3.AccessKey = os.Getenv("ASDP_S3_ACCESS_KEY")
 	cfg.S3.SecretKey = os.Getenv("ASDP_S3_SECRET_KEY")

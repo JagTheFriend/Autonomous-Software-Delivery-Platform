@@ -14,11 +14,43 @@ services:
       - pgdata:/var/lib/postgresql
     restart: unless-stopped
 
+  minio:
+    # Upstream MinIO no longer publishes community images; pgsty rebuilds it.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: "${ASDP_S3_ACCESS_KEY:-asdp}"
+      MINIO_ROOT_PASSWORD: "${ASDP_S3_SECRET_KEY:-asdp-secret-key}"
+    volumes:
+      - miniodata:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    restart: unless-stopped
+
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: "${ASDP_S3_ACCESS_KEY:-asdp}"
+      MINIO_ROOT_PASSWORD: "${ASDP_S3_SECRET_KEY:-asdp-secret-key}"
+      ASDP_S3_BUCKET: "${ASDP_S3_BUCKET:-asdp}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1; do sleep 1; done
+        mc mb --ignore-existing local/"$$ASDP_S3_BUCKET"
+        mc anonymous set none local/"$$ASDP_S3_BUCKET" >/dev/null 2>&1 || true
+    restart: on-failure
+
   app:
     build: .
     depends_on:
       postgres:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
     environment:
       ASDP_ADDR: ":8080"
       ASDP_DATABASE_URL: "postgres://asdp:asdp@postgres:5432/asdp?sslmode=disable"
@@ -31,11 +63,13 @@ services:
       ASDP_LLM: "${ASDP_LLM:-fake}"
       ASDP_ANTHROPIC_API_KEY: "${ASDP_ANTHROPIC_API_KEY:-}"
       ASDP_ANTHROPIC_MODEL: "${ASDP_ANTHROPIC_MODEL:-claude-sonnet-4-5}"
-      ASDP_S3_ENDPOINT: "${ASDP_S3_ENDPOINT:-}"
-      ASDP_S3_BUCKET: "${ASDP_S3_BUCKET:-}"
-      ASDP_S3_ACCESS_KEY: "${ASDP_S3_ACCESS_KEY:-}"
-      ASDP_S3_SECRET_KEY: "${ASDP_S3_SECRET_KEY:-}"
+      ASDP_S3_ENDPOINT: "${ASDP_S3_ENDPOINT-minio:9000}"
+      ASDP_S3_PUBLIC_ENDPOINT: "${ASDP_S3_PUBLIC_ENDPOINT:-localhost:9000}"
+      ASDP_S3_BUCKET: "${ASDP_S3_BUCKET-asdp}"
+      ASDP_S3_ACCESS_KEY: "${ASDP_S3_ACCESS_KEY-asdp}"
+      ASDP_S3_SECRET_KEY: "${ASDP_S3_SECRET_KEY-asdp-secret-key}"
       ASDP_S3_REGION: "${ASDP_S3_REGION:-us-east-1}"
+      ASDP_S3_USE_SSL: "${ASDP_S3_USE_SSL:-false}"
       ASDP_LOG_LEVEL: "${ASDP_LOG_LEVEL:-info}"
       ASDP_OTEL_ENDPOINT: "otel-collector:4318"
       ASDP_OTEL_INSECURE: "true"
@@ -96,5 +130,6 @@ services:
 
 volumes:
   pgdata:
+  miniodata:
   promdata:
   grafanadata:

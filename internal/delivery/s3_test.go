@@ -25,21 +25,24 @@ func TestS3UploadAndPresign(t *testing.T) {
 	defer srv.Close()
 
 	s3 := NewS3(S3Config{
-		Endpoint:  strings.TrimPrefix(srv.URL, "http://"),
-		Bucket:    "artifacts",
-		AccessKey: "access",
-		SecretKey: "secret",
-		UseSSL:    false,
+		Endpoint:       strings.TrimPrefix(srv.URL, "http://"),
+		PublicEndpoint: "s3.example.test:9000",
+		Bucket:         "artifacts",
+		AccessKey:      "access",
+		SecretKey:      "secret",
+		UseSSL:         false,
 	})
 	url, err := s3.Upload(context.Background(), "projects/1.zip", []byte("zipdata"), "application/zip")
 	require.NoError(t, err)
 	assert.Equal(t, "/artifacts/projects/1.zip", gotPath)
 	assert.Contains(t, gotAuth, "AWS4-HMAC-SHA256 Credential=access/")
 	assert.Equal(t, "zipdata", string(gotBody))
+	assert.Contains(t, url, "http://s3.example.test:9000/artifacts/projects/1.zip?")
 	assert.Contains(t, url, "X-Amz-Signature=")
 
 	presigned, err := s3.PresignGet("projects/1.zip", 0)
 	require.NoError(t, err)
+	assert.Contains(t, presigned, "http://s3.example.test:9000/artifacts/projects/1.zip?")
 	assert.Contains(t, presigned, "X-Amz-Credential=access")
 }
 

@@ -98,9 +98,20 @@ make up
 curl -s localhost:8080/healthz
 ```
 
-`make up` builds the sandbox image, then starts Postgres, the app, an
-OpenTelemetry collector, Prometheus and Grafana. The deterministic demo uses
-`ASDP_LLM=fake` by default and needs no API key.
+`make up` builds the sandbox image, then starts Postgres, a local S3 server,
+the app, an OpenTelemetry collector, Prometheus and Grafana. The deterministic
+demo uses `ASDP_LLM=fake` by default and needs no API key.
+
+Artifacts are uploaded to the local S3 bucket by default. The server is a
+MinIO-compatible build (`pgsty/minio`, because upstream no longer publishes
+community images); the bucket is created on startup.
+
+- S3 API: <http://localhost:9000>
+- S3 console: <http://localhost:9001> (`asdp` / `asdp-secret-key`)
+- Bucket: `asdp`; objects are stored at `artifacts/<project-id>.zip`
+
+`artifact_url` is a presigned URL valid for seven days and reachable from the
+host because it uses `ASDP_S3_PUBLIC_ENDPOINT=localhost:9000`.
 
 Useful commands:
 
@@ -108,21 +119,33 @@ Useful commands:
 docker compose ps                 # service status
 docker compose logs -f app        # orchestrator logs
 docker compose down               # stop, keep volumes
-docker compose down -v            # stop and delete Postgres/telemetry data
+docker compose down -v            # stop and delete Postgres/S3/telemetry data
 ```
 
-Use a real model and real delivery by exporting variables before `make up`:
+Use a real model by exporting variables before `make up`:
 
 ```bash
 export ASDP_LLM=anthropic
 export ASDP_ANTHROPIC_API_KEY=sk-ant-...
-# optional: upload artifacts to S3
-export ASDP_S3_ENDPOINT=https://s3.amazonaws.com
+make up
+```
+
+To use an external S3-compatible store instead of the bundled one, set the
+host and port without a scheme (Compose still starts the local server, but the
+app ignores it):
+
+```bash
+export ASDP_S3_ENDPOINT=s3.amazonaws.com
+export ASDP_S3_PUBLIC_ENDPOINT=s3.amazonaws.com
 export ASDP_S3_BUCKET=your-bucket
 export ASDP_S3_ACCESS_KEY=...
 export ASDP_S3_SECRET_KEY=...
+export ASDP_S3_USE_SSL=true
 make up
 ```
+
+Set `ASDP_S3_ENDPOINT=` (empty) to disable S3 and keep artifacts under
+`ASDP_DATA_DIR/artifacts` instead.
 
 - API: <http://localhost:8080>
 - Swagger UI: <http://localhost:8080/docs>
@@ -251,14 +274,21 @@ returns `409 idempotency_conflict`. List endpoints use `limit` plus an opaque
 | `ASDP_SANDBOX_CPUS` | `1` | sandbox CPU cap |
 | `ASDP_SANDBOX_PIDS` | `256` | PID cap |
 | `ASDP_SANDBOX_UID` / `GID` | `10002` | sandbox user |
-| `ASDP_S3_ENDPOINT` etc. | — | enables artifact upload |
+| `ASDP_S3_ENDPOINT` | `minio:9000` in Compose | S3 API host:port, no scheme |
+| `ASDP_S3_PUBLIC_ENDPOINT` | `localhost:9000` in Compose | host used in presigned URLs |
+| `ASDP_S3_BUCKET` | `asdp` in Compose | artifact bucket |
+| `ASDP_S3_ACCESS_KEY` | `asdp` in Compose | S3 access key |
+| `ASDP_S3_SECRET_KEY` | `asdp-secret-key` in Compose | S3 secret key |
+| `ASDP_S3_REGION` | `us-east-1` | signing region |
+| `ASDP_S3_USE_SSL` | `false` in Compose | use HTTPS for S3 |
+| `ASDP_S3_PRESIGN_TTL` | `168h` | artifact URL lifetime |
 | `ASDP_OTEL_ENDPOINT` | — | OTLP HTTP endpoint (host:port) |
 | `ASDP_OTEL_INSECURE` | `true` | plaintext OTLP |
 | `ASDP_OTEL_SAMPLE_RATIO` | `1` | trace sampling |
 | `ASDP_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-Delivery is disabled when S3 settings are absent: the artifact is
-written to `ASDP_DATA_DIR/artifacts` instead.
+Delivery is disabled when any S3 setting is empty: the artifact is written to
+`ASDP_DATA_DIR/artifacts` instead.
 
 ## Observability
 
@@ -299,14 +329,13 @@ TEST_DATABASE_URL='postgres://asdp:asdp@localhost:5432/asdp?sslmode=disable' mak
 - Budgets, heartbeats and task expiry are enforced by the engine.
 - Changes to CI, Docker, deploy, k8s, helm, terraform, manifests and
   `agent.md` require human review before merge.
-- The Docker socket mount and per-command git token in process arguments are
-  known MVP risks, not production guidance.
+- The Docker socket mount is a known MVP risk, not production guidance.
 
 ## Known gaps
 
 - Single-tenant auth (one env token = one owner).
-- S3 integration is only exercised against an httptest fake; no live bucket
-  smoke test is part of `make test`.
+- S3 is tested against an httptest fake and the bundled Compose server; no
+  cloud bucket smoke test is part of `make test`.
 - The Compose stack and real sibling sandbox containers are verified manually
   (full, gated and step projects, pause/resume/cancel, SSE and artifacts).
   `make test` still uses fakes and a command shim, so it does not require a

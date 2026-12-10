@@ -16,25 +16,27 @@ import (
 )
 
 type S3Config struct {
-	Endpoint   string
-	Bucket     string
-	AccessKey  string
-	SecretKey  string
-	Region     string
-	UseSSL     bool
-	PresignTTL time.Duration
-	HTTPClient *http.Client
+	Endpoint       string
+	PublicEndpoint string
+	Bucket         string
+	AccessKey      string
+	SecretKey      string
+	Region         string
+	UseSSL         bool
+	PresignTTL     time.Duration
+	HTTPClient     *http.Client
 }
 
 type S3 struct {
-	endpoint   string
-	bucket     string
-	accessKey  string
-	secretKey  string
-	region     string
-	useSSL     bool
-	presignTTL time.Duration
-	client     *http.Client
+	endpoint       string
+	publicEndpoint string
+	bucket         string
+	accessKey      string
+	secretKey      string
+	region         string
+	useSSL         bool
+	presignTTL     time.Duration
+	client         *http.Client
 }
 
 func NewS3(cfg S3Config) *S3 {
@@ -50,15 +52,20 @@ func NewS3(cfg S3Config) *S3 {
 	if client == nil {
 		client = &http.Client{Timeout: 2 * time.Minute}
 	}
+	publicEndpoint := cfg.PublicEndpoint
+	if publicEndpoint == "" {
+		publicEndpoint = cfg.Endpoint
+	}
 	return &S3{
-		endpoint:   strings.TrimRight(cfg.Endpoint, "/"),
-		bucket:     cfg.Bucket,
-		accessKey:  cfg.AccessKey,
-		secretKey:  cfg.SecretKey,
-		region:     region,
-		useSSL:     cfg.UseSSL,
-		presignTTL: ttl,
-		client:     client,
+		endpoint:       strings.TrimRight(cfg.Endpoint, "/"),
+		publicEndpoint: strings.TrimRight(publicEndpoint, "/"),
+		bucket:         cfg.Bucket,
+		accessKey:      cfg.AccessKey,
+		secretKey:      cfg.SecretKey,
+		region:         region,
+		useSSL:         cfg.UseSSL,
+		presignTTL:     ttl,
+		client:         client,
 	}
 }
 
@@ -95,7 +102,7 @@ func (s *S3) PresignGet(key string, ttl time.Duration) (string, error) {
 	if ttl <= 0 {
 		ttl = s.presignTTL
 	}
-	u := s.objectURL(key)
+	u := s.objectURLFor(key, s.publicEndpoint)
 	now := time.Now().UTC()
 	date := now.Format("20060102")
 	scope := date + "/" + s.region + "/s3/aws4_request"
@@ -129,13 +136,17 @@ func (s *S3) PresignGet(key string, ttl time.Duration) (string, error) {
 }
 
 func (s *S3) objectURL(key string) *url.URL {
+	return s.objectURLFor(key, s.endpoint)
+}
+
+func (s *S3) objectURLFor(key, endpoint string) *url.URL {
 	scheme := "http"
 	if s.useSSL {
 		scheme = "https"
 	}
 	return &url.URL{
 		Scheme: scheme,
-		Host:   s.endpoint,
+		Host:   endpoint,
 		Path:   "/" + s.bucket + "/" + strings.TrimPrefix(key, "/"),
 	}
 }

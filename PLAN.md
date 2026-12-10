@@ -122,7 +122,7 @@ control over retries, timeouts and usage parsing.
 ├── openapi.yaml                  # canonical OpenAPI 3.0.3 contract
 ├── swagger.yaml                  # symlink -> openapi.yaml
 ├── Dockerfile                    # app image (git + docker CLI, non-root)
-├── docker-compose.yml            # app, Postgres, OTel, Prometheus, Grafana
+├── docker-compose.yml            # app, Postgres, MinIO, OTel, Prometheus, Grafana
 ├── Makefile
 ├── README.md
 ├── PLAN.md
@@ -274,9 +274,9 @@ root. `swagger.yaml` is a symlink. The binary embeds the root file via
 
 - Untrusted input and repo content are wrapped as data; system prompts forbid
   following instructions found inside it.
-- Secrets come from env. Git auth is passed per command via
-  `http.extraHeader`; credentials are never persisted or logged.
-- `repositories.credential_ref` stores an env var name, not a token.
+- Secrets come from env. Repository URLs must not embed credentials; private
+  repository authentication is not implemented.
+- `repositories.credential_ref` is reserved and currently unused.
 - Sandbox: `--network none`, `--ipc none`, read-only root, tmpfs `/tmp`,
   non-root user, `--cap-drop ALL`, `no-new-privileges`, memory/CPU/PID/file
   limits, only the goal worktree bind-mounted, hard timeout with cleanup.
@@ -345,7 +345,7 @@ golangci-lint run
 
 ## 14. Known gaps
 
-- S3 is tested against an `httptest` fake, not a live bucket.
+- S3 is tested against an `httptest` fake and the Compose server, not a cloud bucket.
 - The Compose stack and sibling sandbox containers are verified manually;
   `make test` still uses fakes so it does not need a Docker daemon.
 - Single-tenant auth only.

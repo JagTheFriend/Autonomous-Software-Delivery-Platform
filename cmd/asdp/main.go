@@ -99,13 +99,14 @@ func run() error {
 	var artifactStore delivery.Store
 	if cfg.S3.Enabled() {
 		artifactStore = delivery.NewS3(delivery.S3Config{
-			Endpoint:   cfg.S3.Endpoint,
-			Bucket:     cfg.S3.Bucket,
-			AccessKey:  cfg.S3.AccessKey,
-			SecretKey:  cfg.S3.SecretKey,
-			Region:     cfg.S3.Region,
-			UseSSL:     cfg.S3.UseSSL,
-			PresignTTL: cfg.S3.PresignTTL,
+			Endpoint:       cfg.S3.Endpoint,
+			PublicEndpoint: cfg.S3.PublicEndpoint,
+			Bucket:         cfg.S3.Bucket,
+			AccessKey:      cfg.S3.AccessKey,
+			SecretKey:      cfg.S3.SecretKey,
+			Region:         cfg.S3.Region,
+			UseSSL:         cfg.S3.UseSSL,
+			PresignTTL:     cfg.S3.PresignTTL,
 		})
 	}
 
